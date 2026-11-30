@@ -25,7 +25,8 @@ import { Modal } from './ui'
 import { NetworkError, apiRequest, searchInSheet, type Operation, type SheetSearchItem } from '../lib/api'
 import { getCompanyId } from '../lib/context'
 import { countStatus, effectiveQtyMode, getDbSettings, getSheetColumns, parseExpectedQty, type CountStatus } from '../lib/db-settings'
-import { SCAN_PRIORITY, useHardwareScanner } from '../lib/hardware-scanner'
+import { SCAN_PRIORITY, topScanPriority, useHardwareScanner } from '../lib/hardware-scanner'
+import { isTriggerKey, type TriggerKeyboardMode } from '../lib/pda-scanner'
 import { adjustReceivedDetailed, getActiveScope, migrateSheetMarks, receivedKey, undoReceived, useActiveScope, useReceivedMap } from '../lib/received-store'
 import { notifyToast } from '../lib/background-send'
 import { getReceivedHistory, reportNotFoundCode, warmSheetCache, type ReceivedHistoryEntry } from '../lib/api'
@@ -34,7 +35,11 @@ import { getOfflineSheetData } from '../lib/local-tables'
 import { normalizeScannedCode, withoutCheckChar } from '../lib/barcode-scan'
 import { isScanSoundOn, playScanSound, setScanSoundOn } from '../lib/scan-sound'
 import { resolveScanMethod, setScanMethod, useScanMethod, type ScanMethod } from '../lib/scan-method'
-import { getSinkMode, setSinkMode, sinkEnabled, subscribeSinkMode, type SinkMode } from '../lib/scan-sink'
+import {
+  getSinkMode, getTriggerKeyboardMode, keyEventsSeen, setSinkMode, setTriggerKeyboardMode, shouldOpenKeyboardOnTrigger, sinkEnabled,
+  subscribeSinkMode, type SinkMode,
+} from '../lib/scan-sink'
+import { ScanDiagnostics } from './ScanDiagnostics'
 import { BarcodeScanner } from './BarcodeScanner'
 import {
   OPERATION_UPDATED_EVENT, SCAN_LOOKUP_EVENT, composeDbDescription, getLastScanOperation, setLastScanOperation,
@@ -91,6 +96,7 @@ export function ScanLookupModal() {
   const [cameraOpen, setCameraOpen] = useState(false)
   const scanMethod = useScanMethod()
   const sinkMode = useSyncExternalStore(subscribeSinkMode, getSinkMode, () => 'auto' as SinkMode)
+  const kbMode = useSyncExternalStore(subscribeSinkMode, getTriggerKeyboardMode, () => 'auto' as TriggerKeyboardMode)
   const effectiveMethod = resolveScanMethod(scanMethod)
   const searchSeq = useRef(0)
   const manualRef = useRef<HTMLInputElement | null>(null)
@@ -260,7 +266,13 @@ export function ScanLookupModal() {
     if (!q) return
     const seq = ++searchSeq.current
     setCode(q)
-    setManual('')
+    // El dato buscado queda en el campo, SELECCIONADO: la siguiente lectura lo
+    // reemplaza (no se pega detrás).
+    setManual(q)
+    requestAnimationFrame(() => {
+      const el = manualRef.current
+      if (el && document.activeElement === el) { try { el.select() } catch { /* noop */ } }
+    })
     setSelected(null)
     setResults([])
     setChecked(new Set())
@@ -286,7 +298,7 @@ export function ScanLookupModal() {
         const r2 = await search(shorter).catch(() => null)
         if (seq !== searchSeq.current) return
         const exact2 = r2?.results.filter((it) => normCode(it.code) === normCode(shorter)) ?? []
-        if (r2 && exact2.length > 0) { r = { ...r2, results: exact2 }; q = shorter; setCode(q) }
+        if (r2 && exact2.length > 0) { r = { ...r2, results: exact2 }; q = shorter; setCode(q); setManual(q) }
       }
       const table = getOfflineSheetData(companyId, cfg.primarySheetId)
       setMarks(searchResultMarkKeys(r.results, cfg.primarySheetId, table ? { rows: table.rows, codeCol: cfg.codeColumn } : undefined))
@@ -340,12 +352,36 @@ export function ScanLookupModal() {
     inputRef: manualRef,
     value: manual,
     setValue: setManual,
+    // Lectores que solo escriben con el teclado activo (Fill/Input o IME).
+    keyboardOnTrigger: () => sinkEnabled(getSinkMode()) && shouldOpenKeyboardOnTrigger(),
     onCode: (c, source) => {
       // Búsqueda escrita a mano (Buscar/Enter): se busca tal cual.
       if (source === 'manual') { void runLookup(c); return }
       handleScan(c)
     },
   })
+
+  // Modal CERRADO + gatillo SCAN de la PDA: se abre al instante, listo para
+  // recibir esa misma lectura en el campo (sin tener que tocarlo). Solo si
+  // ninguna otra vista usa el lector (tabla, cámara, buscador) ni hay otro modal.
+  const armRef = useRef(pda.armFromTrigger)
+  armRef.current = pda.armFromTrigger
+  useEffect(() => {
+    if (open) return
+    const onDown = (e: KeyboardEvent) => {
+      if (!isTriggerKey(e) || e.repeat) return
+      if (topScanPriority() !== SCAN_PRIORITY.global) return
+      if (document.querySelector('[aria-modal="true"], .camera-overlay')) return
+      const a = document.activeElement as HTMLElement | null
+      if (a && !a.hasAttribute('data-scan-sink') && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return
+      armRef.current()
+      searchSeq.current++
+      setStatus('idle'); setCode(''); setManual(''); setSelected(null); setResults([]); setChecked(new Set()); setPickOp(false)
+      setOpen(true)
+    }
+    window.addEventListener('keydown', onDown, true)
+    return () => window.removeEventListener('keydown', onDown, true)
+  }, [open])
 
   // Apertura a mano (botón flotante "Escanear" o desde otra vista), con o sin código.
   useEffect(() => {
@@ -694,6 +730,29 @@ export function ScanLookupModal() {
               <p className="text-[10px] text-gray-400 mt-1">
                 {sinkEnabled(sinkMode) ? 'Activa: recibe el código aunque la PDA lo "escriba" en vez de enviar teclas.' : 'Apagada: solo se reciben lectores en modo teclado.'}
               </p>
+              {/* Teclado al presionar SCAN: para PDAs que solo escriben con el teclado activo */}
+              {sinkEnabled(sinkMode) && (
+                <>
+                  <p className="text-[10px] font-semibold uppercase text-gray-400 mt-3 mb-1">Activar teclado al presionar SCAN</p>
+                  <div role="radiogroup" aria-label="Activar teclado al presionar SCAN" className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-gray-100">
+                    {([['auto', 'Auto'], ['on', 'Siempre'], ['off', 'Nunca']] as Array<[TriggerKeyboardMode, string]>).map(([id, label]) => (
+                      <button key={id} type="button" role="radio" aria-checked={kbMode === id}
+                        onClick={() => setTriggerKeyboardMode(id)}
+                        className={`py-1.5 rounded-lg text-[11px] font-semibold ${kbMode === id ? 'bg-white shadow text-gray-900' : 'text-gray-500'}`}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-gray-400 mt-1">
+                    {kbMode === 'auto'
+                      ? (keyEventsSeen()
+                        ? 'Auto: tu PDA envía teclas normales, no hace falta el teclado.'
+                        : 'Auto: al presionar SCAN se activa el campo con teclado para recibir la lectura, como si lo tocaras.')
+                      : kbMode === 'on' ? 'Siempre: el campo se activa con teclado en cada SCAN.' : 'Nunca: el campo se enfoca sin teclado.'}
+                  </p>
+                </>
+              )}
+              <ScanDiagnostics />
             </div>
           </div>
         )}

@@ -15,6 +15,7 @@
  * modal abierta.
  */
 import { deliverScanCode, onScanDelivered } from './hardware-scanner'
+import { keyboardOnTrigger, type TriggerKeyboardMode } from './pda-scanner'
 
 export type SinkMode = 'auto' | 'on' | 'off'
 const KEY = 'ommex_scan_sink'
@@ -33,6 +34,33 @@ export function setSinkMode(m: SinkMode): void {
 export function subscribeSinkMode(cb: () => void): () => void {
   listeners.add(cb)
   return () => { listeners.delete(cb) }
+}
+
+// ── Teclado al presionar SCAN ───────────────────────────────────────────────
+const KB_KEY = 'ommex_scan_trigger_kb'
+const KEYEVENTS_KEY = 'ommex_scan_keyevents_seen'
+
+export function getTriggerKeyboardMode(): TriggerKeyboardMode {
+  try {
+    const v = localStorage.getItem(KB_KEY)
+    return v === 'on' || v === 'off' ? v : 'auto'
+  } catch { return 'auto' }
+}
+export function setTriggerKeyboardMode(m: TriggerKeyboardMode): void {
+  try { localStorage.setItem(KB_KEY, m) } catch { /* sin almacenamiento */ }
+  listeners.forEach((l) => l())
+}
+/** El lector envió una lectura como teclas normales (modo Keyboard). */
+export function keyEventsSeen(): boolean {
+  try { return localStorage.getItem(KEYEVENTS_KEY) === '1' } catch { return false }
+}
+export function markKeyEventsSeen(): void {
+  if (keyEventsSeen()) return
+  try { localStorage.setItem(KEYEVENTS_KEY, '1') } catch { /* sin almacenamiento */ }
+  listeners.forEach((l) => l())
+}
+export function shouldOpenKeyboardOnTrigger(): boolean {
+  return keyboardOnTrigger(getTriggerKeyboardMode(), keyEventsSeen())
 }
 
 /** 'auto' = activada en Android con pantalla táctil (PDAs y celulares). */

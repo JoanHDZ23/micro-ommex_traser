@@ -19,8 +19,9 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type PointerEvent, type RefObject } from 'react'
 import { SCAN_PRIORITY, useHardwareScanner } from '../lib/hardware-scanner'
 import {
-  MIN_SCAN_LEN, READING_TIMEOUT_MS, bulkInsertion, cleanScanCode, createScanDeduper, isTriggerKey, type TriggerPhase,
+  MIN_SCAN_LEN, READING_TIMEOUT_MS, cleanScanCode, createScanDeduper, isTriggerKey, scannedInsertion, type TriggerPhase,
 } from '../lib/pda-scanner'
+import { markKeyEventsSeen } from '../lib/scan-sink'
 
 export type ScanSource = 'keyboard' | 'input' | 'paste' | 'manual'
 
@@ -36,6 +37,12 @@ export interface UsePdaScannerOptions {
   setValue: (v: string) => void
   /** Código leído (ya limpio y sin duplicados). */
   onCode: (code: string, source: ScanSource) => void
+  /**
+   * ¿Activar el teclado del sistema al presionar SCAN? Algunos lectores (modo
+   * Fill/Input o teclado tipo IME) solo escriben en un campo con el teclado
+   * activo; el foco por código no basta. Se lee en cada pulsación.
+   */
+  keyboardOnTrigger?: () => boolean
 }
 
 export interface UsePdaScannerResult {
@@ -54,10 +61,19 @@ export interface UsePdaScannerResult {
   submit: (raw: string) => void
   /** Enfoca el campo sin abrir el teclado. */
   focusInput: () => void
+  /**
+   * El modal se abrió con el gatillo SCAN: al montar el campo se prepara para
+   * recibir esa misma lectura (con teclado si hace falta).
+   */
+  armFromTrigger: () => void
 }
 
 /** Pausa tras una inserción de golpe: algunos lectores la parten en 2 eventos. */
 const FILL_SETTLE_MS = 120
+/** Lector que escribe carácter a carácter (IME) sin Enter: pausa para darlo por leído. */
+const CHAR_IDLE_MS = 150
+/** Con el teclado abierto por la persona: promedio máximo entre caracteres de un lector. */
+const FAST_CHAR_AVG_MS = 40
 
 function isOtherTypingField(el: Element | null, own: HTMLInputElement | null): boolean {
   if (!el || el === own) return false
@@ -73,14 +89,24 @@ export function usePdaScanner(opts: UsePdaScannerOptions): UsePdaScannerResult {
   const { enabled, captureInput, inputRef, value, setValue } = opts
   const [phase, setPhase] = useState<TriggerPhase>('idle')
   const [typing, setTyping] = useState(false)
+  // Teclado abierto por el gatillo SCAN (no por la persona) para que el lector escriba.
+  const [scanKb, setScanKb] = useState(false)
 
   // Último manejador/valor sin re-registrar los listeners en cada render.
   const onCodeRef = useRef(opts.onCode)
   onCodeRef.current = opts.onCode
+  const kbOnTriggerRef = useRef(opts.keyboardOnTrigger)
+  kbOnTriggerRef.current = opts.keyboardOnTrigger
   const valueRef = useRef(value)
   valueRef.current = value
   const enabledRef = useRef(enabled)
   enabledRef.current = enabled
+  const typingRef = useRef(typing)
+  typingRef.current = typing
+  const scanKbRef = useRef(false)
+  const armedRef = useRef(false)
+  // Inserciones seguidas en el campo (para lectores que escriben carácter a carácter).
+  const burst = useRef<{ base: string; times: number[] } | null>(null)
 
   const deduper = useRef(createScanDeduper()).current
   const fillTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -96,9 +122,40 @@ export function usePdaScanner(opts: UsePdaScannerOptions): UsePdaScannerResult {
     try { el.focus({ preventScroll: true }) } catch { /* noop */ }
   }, [inputRef])
 
+  /**
+   * Activa el teclado del sistema en el campo, en el mismo evento del gatillo
+   * (cuenta como acción del usuario). Así el lector en modo Fill/Input o IME
+   * tiene dónde escribir, igual que cuando la persona toca el campo.
+   */
+  const openKeyboardForScan = useCallback(() => {
+    const el = inputRef.current
+    if (!el || !enabledRef.current) return
+    scanKbRef.current = true
+    setScanKb(true)
+    el.inputMode = 'text'
+    try {
+      if (document.activeElement === el) el.blur()
+      el.focus({ preventScroll: true })
+      el.select()
+    } catch { /* noop */ }
+  }, [inputRef])
+
+  /** Cierra el teclado abierto por el gatillo (deja el campo enfocado, sin teclado). */
+  const closeScanKeyboard = useCallback(() => {
+    if (!scanKbRef.current) return
+    scanKbRef.current = false
+    setScanKb(false)
+    const el = inputRef.current
+    if (!el || typingRef.current) return
+    el.inputMode = 'none'
+    try { el.blur() } catch { /* noop */ }
+    requestAnimationFrame(() => { if (enabledRef.current) focusInput() })
+  }, [focusInput, inputRef])
+
   /** Única salida de códigos: limpia, deduplica y entrega. */
   const deliver = useCallback((raw: string, source: ScanSource) => {
     clearFill()
+    burst.current = null
     const code = cleanScanCode(raw)
     if (code.length < MIN_SCAN_LEN && source !== 'manual') return
     if (!code) return
@@ -106,10 +163,14 @@ export function usePdaScanner(opts: UsePdaScannerOptions): UsePdaScannerResult {
     clearReading()
     setPhase('idle')
     setValue('')
+    // El lector manda teclas normales: no hace falta abrir el teclado al escanear.
+    if (source === 'keyboard') markKeyEventsSeen()
     // Tras una lectura se vuelve al modo sin teclado.
     if (source !== 'manual') setTyping(false)
+    // Teclado abierto por el gatillo (también si el lector mandó Enter = "Buscar").
+    closeScanKeyboard()
     onCodeRef.current(code, source)
-  }, [deduper, setValue])
+  }, [closeScanKeyboard, deduper, setValue])
 
   // 2) Ráfaga de teclas + Enter (HID/Keyboard), vía el lector global.
   useHardwareScanner((code) => deliver(code, 'keyboard'), { enabled, priority: SCAN_PRIORITY.lookup })
@@ -118,17 +179,27 @@ export function usePdaScanner(opts: UsePdaScannerOptions): UsePdaScannerResult {
   useEffect(() => {
     if (!enabled) return
     const onDown = (e: KeyboardEvent) => {
-      if (!isTriggerKey(e)) return
+      if (!isTriggerKey(e) || e.repeat) return
       clearReading()
       setPhase('pressed')
+      if (isOtherTypingField(document.activeElement, inputRef.current)) return
+      // Nueva lectura: el campo se vacía (si traía la búsqueda anterior, no se mezclan).
+      if (!typingRef.current && valueRef.current) { valueRef.current = ''; setValue('') }
       // Con el foco en el campo, el modo Fill/Input escribe ahí (y no se pierde).
-      if (!isOtherTypingField(document.activeElement, inputRef.current)) focusInput()
+      // Si el lector necesita el teclado activo, se abre en este mismo evento.
+      if (!typingRef.current && kbOnTriggerRef.current?.()) openKeyboardForScan()
+      else focusInput()
     }
     const onUp = (e: KeyboardEvent) => {
       if (!isTriggerKey(e)) return
       setPhase('reading')
       clearReading()
-      readingTimer.current = setTimeout(() => { readingTimer.current = null; setPhase('idle') }, READING_TIMEOUT_MS)
+      readingTimer.current = setTimeout(() => {
+        readingTimer.current = null
+        setPhase('idle')
+        // No llegó ninguna lectura: se cierra el teclado que abrió el gatillo.
+        closeScanKeyboard()
+      }, READING_TIMEOUT_MS)
     }
     window.addEventListener('keydown', onDown, true)
     window.addEventListener('keyup', onUp, true)
@@ -136,13 +207,20 @@ export function usePdaScanner(opts: UsePdaScannerOptions): UsePdaScannerResult {
       window.removeEventListener('keydown', onDown, true)
       window.removeEventListener('keyup', onUp, true)
     }
-  }, [enabled, focusInput, inputRef])
+  }, [enabled, focusInput, inputRef, openKeyboardForScan, closeScanKeyboard, setValue])
 
   // Auto-foco inteligente: al abrir y cuando el foco "se cae" al fondo. Nunca
   // se lo quita a otro campo donde el usuario escribe (p. ej. la cantidad).
   useEffect(() => {
     if (!enabled) return
-    const t = setTimeout(focusInput, 60)
+    const t = setTimeout(() => {
+      // Abierto con el gatillo SCAN: el campo se prepara para esa misma lectura.
+      if (armedRef.current) {
+        armedRef.current = false
+        if (kbOnTriggerRef.current?.()) { openKeyboardForScan(); return }
+      }
+      focusInput()
+    }, 60)
     const onFocusOut = () => {
       setTimeout(() => {
         if (!enabledRef.current) return
@@ -156,29 +234,49 @@ export function usePdaScanner(opts: UsePdaScannerOptions): UsePdaScannerResult {
     }
     document.addEventListener('focusout', onFocusOut, true)
     return () => { clearTimeout(t); document.removeEventListener('focusout', onFocusOut, true) }
-  }, [enabled, focusInput, inputRef])
+  }, [enabled, focusInput, inputRef, openKeyboardForScan])
 
   // Al cerrar: limpia timers, feedback y deduplicador.
   useEffect(() => {
     if (enabled) return
     clearFill(); clearReading()
-    setPhase('idle'); setTyping(false)
+    burst.current = null
+    scanKbRef.current = false
+    setPhase('idle'); setTyping(false); setScanKb(false)
     deduper.reset()
   }, [enabled, deduper])
   useEffect(() => () => { clearFill(); clearReading() }, [])
 
-  // 3) Escritura directa (Fill/Input) y pegado.
+  // 3) Escritura directa (Fill/Input), carácter a carácter (IME) y pegado.
   const onChange = useCallback((e: { target: { value: string } }) => {
     const next = e.target.value
     const prev = valueRef.current
     setValue(next)
     if (!captureInput || !enabledRef.current) return
     clearFill()
-    if (!bulkInsertion(prev, next)) return
+    // Base = lo que ya había si el lector AGREGA detrás; vacío si REEMPLAZÓ la
+    // lectura anterior (estaba seleccionada).
+    if (!burst.current) burst.current = { base: prev && next.length > prev.length && next.startsWith(prev) ? prev : '', times: [] }
+    burst.current.times.push(Date.now())
+    const bulk = scannedInsertion(prev, next) !== null
     fillTimer.current = setTimeout(() => {
       fillTimer.current = null
-      deliver(inputRef.current?.value ?? next, 'input')
-    }, FILL_SETTLE_MS)
+      const b = burst.current
+      burst.current = null
+      const cur = inputRef.current?.value ?? next
+      if (!bulk && b) {
+        // Carácter a carácter: sin teclado visible solo puede ser el lector;
+        // con el teclado de la persona, solo si llegó a velocidad de lector.
+        const n = b.times.length
+        const avg = n > 1 ? (b.times[n - 1] - b.times[0]) / (n - 1) : Infinity
+        if (typingRef.current && !(n >= 4 && avg <= FAST_CHAR_AVG_MS)) return
+      }
+      // Lo nuevo es lo que se agregó a la lectura anterior (o el valor que la reemplazó).
+      const base = b?.base ?? ''
+      const text = base && cur.startsWith(base) ? cur.slice(base.length) : cur
+      if (cleanScanCode(text).length < MIN_SCAN_LEN) return
+      deliver(text, 'input')
+    }, bulk ? FILL_SETTLE_MS : CHAR_IDLE_MS)
   }, [captureInput, deliver, inputRef, setValue])
 
   const onPaste = useCallback((e: ClipboardEvent<HTMLInputElement>) => {
@@ -195,20 +293,34 @@ export function usePdaScanner(opts: UsePdaScannerOptions): UsePdaScannerResult {
     const el = e.currentTarget
     el.inputMode = 'text'
     setTyping(true)
+    // La persona toma el campo: el teclado ya no es "del gatillo".
+    scanKbRef.current = false
+    setScanKb(false)
     if (document.activeElement === el) {
       // Ya tenía el foco sin teclado: se re-enfoca para que Android lo muestre.
       el.blur()
       requestAnimationFrame(() => { try { el.focus() } catch { /* noop */ } })
     }
+    // La búsqueda anterior queda seleccionada: lo que se escriba (o lea) la reemplaza.
+    if (el.value) setTimeout(() => { try { el.select() } catch { /* noop */ } }, 0)
   }, [])
 
   const submit = useCallback((raw: string) => deliver(raw, 'manual'), [deliver])
 
+  const armFromTrigger = useCallback(() => {
+    armedRef.current = true
+    setPhase('pressed')
+    // Si el gatillo se soltó antes de montar el modal, el aviso no se queda fijo.
+    clearReading()
+    readingTimer.current = setTimeout(() => { readingTimer.current = null; setPhase('idle'); closeScanKeyboard() }, READING_TIMEOUT_MS * 2)
+  }, [closeScanKeyboard])
+
   return {
     phase,
     typing,
-    inputProps: { inputMode: typing ? 'text' : 'none', onChange, onPaste, onPointerDown },
+    inputProps: { inputMode: typing || scanKb ? 'text' : 'none', onChange, onPaste, onPointerDown },
     submit,
     focusInput,
+    armFromTrigger,
   }
 }

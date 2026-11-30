@@ -47,6 +47,32 @@ export function bulkInsertion(prev: string, next: string): boolean {
 }
 
 /**
+ * Texto que escribió el lector en un solo evento (modo Fill/Input), o null si
+ * parece tecleo de una persona. Considera que el campo puede traer la lectura
+ * anterior: si el lector la REEMPLAZA (texto seleccionado) se toma el valor
+ * nuevo; si la AGREGA al final, solo lo agregado.
+ */
+export function scannedInsertion(prev: string, next: string): string | null {
+  if (!bulkInsertion(prev, next) && !(prev && next.length >= MIN_SCAN_LEN && !next.startsWith(prev) && !prev.startsWith(next))) return null
+  const added = prev && next.startsWith(prev) ? next.slice(prev.length) : next
+  return cleanScanCode(added).length >= MIN_SCAN_LEN ? added : null
+}
+
+export type TriggerKeyboardMode = 'auto' | 'on' | 'off'
+
+/**
+ * ¿Abrir el teclado del sistema al presionar SCAN? Hay lectores (modo
+ * Fill/Input o teclado tipo IME) que solo escriben en un campo con el teclado
+ * activo. 'auto': sí, hasta que el equipo demuestre que envía teclas normales
+ * (modo Keyboard), que llegan sin campo enfocado.
+ */
+export function keyboardOnTrigger(mode: TriggerKeyboardMode, keyEventsSeen: boolean): boolean {
+  if (mode === 'on') return true
+  if (mode === 'off') return false
+  return !keyEventsSeen
+}
+
+/**
  * Evita búsquedas duplicadas cuando el navegador emite la misma lectura por dos
  * caminos (ráfaga de teclas + `input`, o `paste` + `input`). El MISMO código
  * dentro de `windowMs` se ignora; pasado ese tiempo sí cuenta, porque volver a

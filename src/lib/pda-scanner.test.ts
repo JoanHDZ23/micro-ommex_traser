@@ -1,6 +1,21 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bulkInsertion, cleanScanCode, createScanDeduper, isTriggerKey } from './pda-scanner'
+import { bulkInsertion, cleanScanCode, createScanDeduper, isTriggerKey, keyboardOnTrigger, scannedInsertion } from './pda-scanner'
+
+test('lectura escrita en el campo: vacío, reemplazando o agregando a la anterior', () => {
+  assert.equal(scannedInsertion('', 'PDVT000288673R'), 'PDVT000288673R')
+  assert.equal(scannedInsertion('99-38989777', 'PDVT000288673R'), 'PDVT000288673R', 'reemplaza la selección')
+  assert.equal(scannedInsertion('99-1', '99-1PDVT0001'), 'PDVT0001', 'agregada detrás: solo lo nuevo')
+  assert.equal(scannedInsertion('pd', 'pdv'), null, 'una persona tecleando')
+  assert.equal(scannedInsertion('PDVT0001', 'P'), null, 'primer carácter de un reemplazo letra a letra')
+})
+
+test('teclado al presionar SCAN: auto hasta ver teclas normales', () => {
+  assert.equal(keyboardOnTrigger('auto', false), true)
+  assert.equal(keyboardOnTrigger('auto', true), false)
+  assert.equal(keyboardOnTrigger('on', true), true)
+  assert.equal(keyboardOnTrigger('off', false), false)
+})
 
 test('gatillo SCAN por keyCode 139/293/294 o key/code "Scan"', () => {
   assert.equal(isTriggerKey({ keyCode: 139 }), true)

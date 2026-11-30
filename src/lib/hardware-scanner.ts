@@ -182,6 +182,11 @@ function uninstall(): void {
   reset()
 }
 
+/** Prioridad del manejador que recibiría hoy una lectura (null = ninguno). */
+export function topScanPriority(): number | null {
+  return topEntry()?.priority ?? null
+}
+
 /** Registra un manejador. Devuelve la función para quitarlo. */
 export function registerScanHandler(ref: { current: ScanHandler }, priority = 0): () => void {
   const entry: Entry = { id: ++seq, priority, ref }
