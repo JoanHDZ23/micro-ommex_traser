@@ -3,7 +3,10 @@ import { Camera, Keyboard, ScanLine, X } from 'lucide-react'
 import { LoadingState, ErrorState } from './ui'
 import { SCAN_PRIORITY, useHardwareScanner } from '../lib/hardware-scanner'
 import { detectHardwareScanner, hardwareScannerKnown, markHardwareScannerSeen } from '../lib/scanner-device'
-import { centerRegion, createReadConfirmer, fitScale, normalizeScannedCode, pickBest, pickFormats, type Detected } from '../lib/barcode-scan'
+import {
+  REGION_MAX_SIDE, centerRegion, createReadConfirmer, fitScale, normalizeScannedCode, pickBest, pickFormats, regionForAttempt, stripRegion,
+  type Detected, type RegionKind,
+} from '../lib/barcode-scan'
 import { playScanSound } from '../lib/scan-sound'
 
 /**
@@ -109,10 +112,13 @@ export function BarcodeScanner({ onResult, onClose, forceCamera = false }: {
     }
 
     /** Copia al canvas la zona central (o el cuadro completo), con escala acotada. */
-    const grab = (video: HTMLVideoElement, full: boolean, rotate: boolean): HTMLCanvasElement | null => {
+    const grab = (video: HTMLVideoElement, kind: RegionKind, rotate: boolean): HTMLCanvasElement | null => {
       if (!ctx || !video.videoWidth) return null
-      const r = full ? { x: 0, y: 0, width: video.videoWidth, height: video.videoHeight } : centerRegion(video.videoWidth, video.videoHeight)
-      const s = fitScale(r.width, r.height, full ? 1280 : 1024)
+      const vw = video.videoWidth
+      const vh = video.videoHeight
+      // Franja ancha = códigos largos (Code 39 de pedidos): sin reducir resolución.
+      const r = kind === 'full' ? { x: 0, y: 0, width: vw, height: vh } : kind === 'strip' ? stripRegion(vw, vh) : centerRegion(vw, vh)
+      const s = fitScale(r.width, r.height, REGION_MAX_SIDE[kind])
       const w = Math.round(r.width * s)
       const h = Math.round(r.height * s)
       if (rotate) {
@@ -215,10 +221,11 @@ export function BarcodeScanner({ onResult, onClose, forceCamera = false }: {
           const v = videoRef.current
           if (v && v.readyState >= 2 && v.videoWidth) {
             n++
-            const full = n % 4 === 0
+            const kind = regionForAttempt(n)
+            const full = kind === 'full'
             try {
               if (native) {
-                const src = full ? v : grab(v, false, false)
+                const src = full ? v : grab(v, kind, false)
                 const found = src ? await native.detect(src) : []
                 const w = full ? v.videoWidth : canvas.width
                 const h = full ? v.videoHeight : canvas.height
@@ -228,7 +235,8 @@ export function BarcodeScanner({ onResult, onClose, forceCamera = false }: {
                   if (ok) { accept(ok); return }
                 }
               } else if (zx) {
-                const c = grab(v, full, n % 3 === 0)
+                // La franja ancha no se gira (es para códigos horizontales largos).
+                const c = grab(v, kind, kind !== 'strip' && n % 3 === 0)
                 if (c) {
                   try {
                     const r = zx.reader.decodeFromCanvas(c)
@@ -433,8 +441,16 @@ export function BarcodeScanner({ onResult, onClose, forceCamera = false }: {
       {!manualInput && !error && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
           {/* Recuadro: dentro de la zona que se analiza con prioridad (centro del video) */}
-          <div className={`relative w-[82%] max-w-md h-40 border-2 rounded-xl shadow-[0_0_0_9999px_rgba(0,0,0,0.35)] transition-colors ${hit ? 'border-emerald-400' : 'border-red-400'}`}>
-            {scanning && <div className="absolute inset-x-2 top-1/2 h-0.5 bg-red-400/90 animate-pulse" />}
+          <div className="relative w-[92%] max-w-xl">
+            <div className={`w-full h-36 border-2 rounded-xl shadow-[0_0_0_9999px_rgba(0,0,0,0.35)] transition-colors ${hit ? 'border-emerald-400' : 'border-red-400'}`}>
+              {scanning && <div className="absolute inset-x-2 top-[72px] h-0.5 bg-red-400/90 animate-pulse" />}
+            </div>
+            {/* Códigos largos (Code 39 de pedidos): que quepan enteros, con margen */}
+            {scanning && (
+              <p className="absolute left-0 right-0 top-full mt-2 text-center text-[11px] text-white/85">
+                Código largo: aléjate hasta que quepa entero en el recuadro, con un poco de margen a los lados.
+              </p>
+            )}
           </div>
         </div>
       )}

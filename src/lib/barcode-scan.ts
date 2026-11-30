@@ -127,6 +127,30 @@ export function centerRegion(videoW: number, videoH: number, wRatio = 0.85, hRat
   return { x: Math.round((videoW - width) / 2), y: Math.round((videoH - height) / 2), width, height }
 }
 
+/**
+ * Franja horizontal ANCHA y baja en el centro, para códigos de barras largos
+ * (p. ej. Code 39 de 13+ caracteres como "*PDVT000294432*"): ocupa casi todo
+ * el ancho, así el código entra completo con sus márgenes, y al ser baja se
+ * puede analizar sin reducir la resolución (cada barra conserva sus píxeles).
+ */
+export function stripRegion(videoW: number, videoH: number): Box {
+  return centerRegion(videoW, videoH, 0.98, 0.3)
+}
+
+/** Lado máximo del recorte según la zona: la franja va a resolución completa. */
+export const REGION_MAX_SIDE = { center: 1280, strip: 1920, full: 1280 } as const
+export type RegionKind = keyof typeof REGION_MAX_SIDE
+
+/**
+ * Zona a analizar en el intento `n`: casi siempre el centro (rápido), cada 2
+ * intentos la franja ancha (códigos largos) y cada 4 el cuadro completo.
+ */
+export function regionForAttempt(n: number): RegionKind {
+  if (n % 4 === 0) return 'full'
+  if (n % 2 === 0) return 'strip'
+  return 'center'
+}
+
 /** Escala para que el recorte no pase de `maxSide` px (más rápido en equipos lentos). */
 export function fitScale(width: number, height: number, maxSide = 1280): number {
   const side = Math.max(width, height)

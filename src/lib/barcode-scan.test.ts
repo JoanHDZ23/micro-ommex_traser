@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  centerRegion, cleanBarcodeValue, createReadConfirmer, fitScale, needsConfirmation, normalizeScannedCode, pickBest, pickFormats,
-  withoutCheckChar,
+  REGION_MAX_SIDE, centerRegion, cleanBarcodeValue, createReadConfirmer, fitScale, needsConfirmation, normalizeScannedCode, pickBest,
+  pickFormats, regionForAttempt, stripRegion, withoutCheckChar,
 } from './barcode-scan'
 
 test('códigos alfanuméricos: quita prefijo AIM y asteriscos de Code 39', () => {
@@ -56,6 +56,20 @@ test('con varios códigos elige el del centro', () => {
   ]
   assert.equal(pickBest(found, 1000, 600)?.rawValue, 'CENTRO')
   assert.equal(pickBest([{ rawValue: '  ' }, { rawValue: 'X1' }], 10, 10)?.rawValue, 'X1')
+})
+
+test('franja ancha para códigos largos, a resolución completa', () => {
+  const s = stripRegion(1920, 1080)
+  assert.equal(s.width, Math.round(1920 * 0.98))
+  assert.equal(s.height, Math.round(1080 * 0.3))
+  assert.equal(fitScale(s.width, s.height, REGION_MAX_SIDE.strip), 1, 'sin reducir en 1080p')
+  // Code 39 de 15 símbolos (~250 módulos) a 60 % del ancho: ≥ 4 px por barra fina.
+  assert.ok((1920 * 0.6) / 250 >= 4)
+})
+
+test('rotación de zonas por intento', () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map(regionForAttempt),
+    ['center', 'strip', 'center', 'full', 'center', 'strip', 'center', 'full'])
 })
 
 test('zona central y escala', () => {
