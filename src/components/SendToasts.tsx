@@ -27,11 +27,13 @@ export function SendToasts() {
   const toasts = useSendToasts()
   if (toasts.length === 0) return null
   return (
+    // Arriba de la pantalla (no tapa los botones de abajo ni el teclado);
+    // la más reciente queda primero, junto al borde superior.
     <div
-      className="fixed inset-x-0 bottom-0 z-[10000] flex flex-col items-center gap-2 px-3 pointer-events-none"
-      style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+      className="fixed inset-x-0 top-0 z-[10000] flex flex-col items-center gap-2 px-3 pointer-events-none"
+      style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
     >
-      {toasts.map((t) => (
+      {[...toasts].reverse().map((t) => (
         <div
           key={t.id}
           role={t.kind === 'error' ? 'alert' : 'status'}
