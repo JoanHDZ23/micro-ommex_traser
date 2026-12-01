@@ -734,10 +734,21 @@ export function ScanLookupModal() {
                 Desmarcar
               </button>
             )}
+            {/* − / + junto al botón: cambiar la cantidad sin subir al campo */}
+            <button type="button" onClick={() => changeQty(qty - 1)} disabled={busy || qty <= 1}
+              aria-label="Restar una unidad" title="Restar una unidad"
+              className="w-11 h-11 rounded-xl border border-gray-200 bg-white flex items-center justify-center flex-shrink-0 active:scale-95 disabled:opacity-40">
+              <Minus className="w-5 h-5" />
+            </button>
             <button type="button" onClick={() => void save(qty)} disabled={busy || qty < 1 || countClosed}
-              className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50">
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-              {currentQty > 0 ? `Sumar ${qty} (quedará ${currentQty + qty})` : `Marcar (${qty})`}
+              className="flex-1 min-w-0 h-11 rounded-xl bg-emerald-600 text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50">
+              {saving ? <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" /> : <CheckCircle2 className="w-4 h-4 flex-shrink-0" />}
+              <span className="truncate">{currentQty > 0 ? `Sumar ${qty} (quedará ${currentQty + qty})` : `Marcar (${qty})`}</span>
+            </button>
+            <button type="button" onClick={() => changeQty(qty + 1)} disabled={busy}
+              aria-label="Sumar una unidad" title="Sumar una unidad"
+              className="w-11 h-11 rounded-xl border border-gray-200 bg-white flex items-center justify-center flex-shrink-0 active:scale-95 disabled:opacity-40">
+              <Plus className="w-5 h-5" />
             </button>
           </div>
           {canBring && (
