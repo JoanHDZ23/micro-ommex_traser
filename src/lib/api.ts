@@ -558,7 +558,7 @@ export async function adjustProductReceived(
   companyId: string,
   productCode: string,
   delta: number,
-  extra: { trackingCode?: string; sheetId?: string; scope?: string; rowKey?: string } = {},
+  extra: { trackingCode?: string; sheetId?: string; scope?: string; rowKey?: string; opId?: string } = {},
 ): Promise<ReceivedProduct & { historyId?: string }> {
   const r = await apiRequest<{ received: ReceivedProduct; historyId?: string }>(`/received`, {
     method: 'POST',

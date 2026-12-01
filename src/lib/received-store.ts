@@ -21,6 +21,7 @@ import { useEffect, useState } from 'react'
 import { adjustProductReceived, getReceivedProducts, migrateSheetScopedMarks, NetworkError, undoReceivedChange } from './api'
 import { sheetScopedRowKey } from './mark-keys'
 import { mergeServerMarks, sameMarks } from './received-merge'
+import { readQueuedMarkKeys } from './pending-marks'
 
 export interface ReceivedInfo {
   quantity: number
@@ -143,8 +144,11 @@ export function refreshReceived(companyId: string): Promise<void> {
     emit()
   }
   const startedAt = ++refreshSeq
-  const request = getReceivedProducts(companyId, scope)
-    .then((list) => {
+  // Marcas que quedaron en la cola (sin señal o el servidor tardó): el servidor
+  // aún no las tiene, así que la respuesta NO debe borrarlas de la vista.
+  const queued = readQueuedMarkKeys(companyId, scope, receivedKey)
+  const request = Promise.all([getReceivedProducts(companyId, scope), queued])
+    .then(([list, queuedKeys]) => {
       if (currentCompany !== companyId || getActiveScope(companyId).id !== scope) return
       const server = new Map<string, ReceivedInfo>()
       for (const r of list) {
@@ -161,6 +165,7 @@ export function refreshReceived(companyId: string): Promise<void> {
       for (const activeKey of mutationInFlight.keys()) {
         if (activeKey.startsWith(scopedPrefix)) protectedKeys.push(activeKey.slice(scopedPrefix.length))
       }
+      protectedKeys.push(...queuedKeys)
       const next = mergeServerMarks(server, map, protectedKeys)
       loadedFor = requestKey
       // Sin cambios no se redibuja ni se reescribe la copia del dispositivo
@@ -196,6 +201,14 @@ export function migrateSheetMarks(companyId: string, defaultSheetId?: string): P
     .finally(() => { migrating.delete(companyId) })
   migrating.set(companyId, p)
   return p
+}
+
+/** Id único de un cambio de marca (letras, números y guiones; lo valida el servidor). */
+export function newOpId(): string {
+  const rand = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`
+  return `m-${Date.now().toString(36)}-${rand}`
 }
 
 export interface AdjustResult {
@@ -238,7 +251,10 @@ export async function adjustReceivedDetailed(
   }
   setMap(next)
 
-  const req = adjustProductReceived(companyId, code.trim(), delta, { ...extra, scope })
+  // opId único: si la petición expira pero el servidor sí la aplicó, el reenvío
+  // desde la cola (mismo body) no vuelve a sumar.
+  const opId = newOpId()
+  const req = adjustProductReceived(companyId, code.trim(), delta, { ...extra, scope, opId })
   pending.add(req)
   try {
     const r = await req
