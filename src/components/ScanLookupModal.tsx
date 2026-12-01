@@ -33,6 +33,8 @@ import { getReceivedHistory, reportNotFoundCode, warmSheetCache, type ReceivedHi
 import { normCode, searchResultMarkKeys, type RowMark } from '../lib/mark-keys'
 import { getOfflineSheetData } from '../lib/local-tables'
 import { normalizeScannedCode, withoutCheckChar } from '../lib/barcode-scan'
+import { filterRows, filterableColumns } from '../lib/result-filter'
+import { SearchField } from './ui/SearchField'
 import { isScanSoundOn, playScanSound, setScanSoundOn } from '../lib/scan-sound'
 import { resolveScanMethod, setScanMethod, useScanMethod, type ScanMethod } from '../lib/scan-method'
 import {
@@ -86,6 +88,8 @@ export function ScanLookupModal() {
   const [status, setStatus] = useState<Status>('idle')
   const [errorMsg, setErrorMsg] = useState('')
   const [results, setResults] = useState<SheetSearchItem[]>([])
+  // Filas que coinciden en toda la tabla (el servidor devuelve hasta 100).
+  const [total, setTotal] = useState(0)
   const [headers, setHeaders] = useState<string[]>([])
   const [selected, setSelected] = useState<SheetSearchItem | null>(null)
   const [qty, setQty] = useState(1)
@@ -187,9 +191,20 @@ export function ScanLookupModal() {
     else next.add(rowIndex)
     return next
   })
-  const allChecked = results.length > 0 && results.every((it) => checked.has(it.rowIndex))
-  const toggleAllChecked = () =>
-    setChecked(allChecked ? new Set() : new Set(results.map((it) => it.rowIndex)))
+  // ── Filtro de la lista: texto en cualquier columna (o en una elegida) ────
+  const [filterCol, setFilterCol] = useState(-1)
+  const [filterText, setFilterText] = useState('')
+  const filterColumns = useMemo(() => filterableColumns(headers, results), [headers, results])
+  const visible = useMemo(() => filterRows(results, filterCol, filterText), [results, filterCol, filterText])
+  const filtering = filterText.trim() !== ''
+  // "Seleccionar todas" actúa sobre lo que se ve (lo filtrado).
+  const allChecked = visible.length > 0 && visible.every((it) => checked.has(it.rowIndex))
+  const toggleAllChecked = () => setChecked((prev) => {
+    const next = new Set(prev)
+    if (allChecked) visible.forEach((it) => next.delete(it.rowIndex))
+    else visible.forEach((it) => next.add(it.rowIndex))
+    return next
+  })
   // Cantidad A SUMAR por fila seleccionada (por defecto 1).
   const [bulkQty, setBulkQty] = useState<Map<number, number>>(new Map())
   const addQtyOf = (rowIndex: number) => bulkQty.get(rowIndex) ?? 1
@@ -275,8 +290,11 @@ export function ScanLookupModal() {
     })
     setSelected(null)
     setResults([])
+    setTotal(0)
     setChecked(new Set())
     setBulkQty(new Map())
+    setFilterText('')
+    setFilterCol(-1)
     setSaveError(null)
     setPickOp(false)
     const cfg = getDbSettings(companyId)
@@ -286,7 +304,8 @@ export function ScanLookupModal() {
       const sheetId = cfg.primarySheetId
       const search = (text: string) => searchInSheet({
         sheetId, companyId, q: text,
-        codeColumn: cfg.codeColumn, descColumn: cfg.descColumn, limit: 25,
+        // 100 = máximo del servidor: así el filtro tiene de dónde elegir.
+        codeColumn: cfg.codeColumn, descColumn: cfg.descColumn, limit: 100,
       })
       let r = await search(q)
       if (seq !== searchSeq.current) return // llegó otra lectura mientras tanto
@@ -303,6 +322,7 @@ export function ScanLookupModal() {
       const table = getOfflineSheetData(companyId, cfg.primarySheetId)
       setMarks(searchResultMarkKeys(r.results, cfg.primarySheetId, table ? { rows: table.rows, codeCol: cfg.codeColumn } : undefined))
       setResults(r.results)
+      setTotal(typeof r.total === 'number' ? r.total : r.results.length)
       setHeaders(r.headers ?? [])
       setStatus('done')
       // No está en la DATA → se registra en "Códigos no encontrados" (una vez por sesión).
@@ -316,7 +336,7 @@ export function ScanLookupModal() {
       const exact = r.results.filter((it) => normCode(it.code) === normCode(q))
       const only = exact.length === 1 ? exact[0] : exact.length === 0 && r.results.length === 1 ? r.results[0] : undefined
       if (only) { pick(only); playScanSound('found') } else {
-        if (exact.length > 1) setResults(exact)
+        if (exact.length > 1) { setResults(exact); setTotal(exact.length) }
         playScanSound(exact.length > 0 ? 'found' : 'multiple')
       }
     } catch (err) {
@@ -790,16 +810,43 @@ export function ScanLookupModal() {
         {/* Varias coincidencias sin código exacto: elegir la correcta */}
         {status === 'done' && !selected && results.length > 1 && (
           <div className="space-y-1.5">
+            {/* Filtro: texto en cualquier columna o en una columna elegida */}
+            <div className="flex items-center gap-2">
+              <select value={filterCol} onChange={(e) => setFilterCol(Number(e.target.value))}
+                aria-label="Columna a filtrar"
+                className="h-9 max-w-[40%] min-w-0 px-2 rounded-lg border border-gray-200 bg-white text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/30">
+                <option value={-1}>Todas las columnas</option>
+                {filterColumns.map((c) => <option key={c.index} value={c.index}>{c.label}</option>)}
+              </select>
+              <div className="flex-1 min-w-0">
+                <SearchField value={filterText} onChange={setFilterText}
+                  placeholder={filterCol >= 0 ? `Filtrar por ${filterColumns.find((c) => c.index === filterCol)?.label ?? 'columna'}` : 'Filtrar en cualquier columna'}
+                  aria-label="Filtrar resultados" clearLabel="Quitar filtro"
+                  // Un SCAN aquí hace una búsqueda nueva (no se escribe en el filtro).
+                  data-scan-capture=""
+                  autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+                  boxClassName="!h-9 !rounded-lg !border-gray-200 !bg-white" />
+              </div>
+            </div>
             <div className="flex items-center justify-between gap-2">
               <p className="text-[11px] font-semibold text-gray-500 uppercase">
-                {results.length} coincidencias · {checked.size > 0 ? `${checked.size} seleccionada(s)` : 'toca ☐ para marcar varias'}
+                {filtering ? `${visible.length} de ${results.length}` : results.length}
+                {total > results.length ? ` (de ${total} en la tabla)` : ''} coincidencias
+                {' · '}{checked.size > 0 ? `${checked.size} seleccionada(s)` : 'toca ☐ para marcar varias'}
               </p>
-              <button type="button" onClick={toggleAllChecked}
-                className="text-[11px] font-semibold text-emerald-700 underline flex-shrink-0">
-                {allChecked ? 'Ninguna' : 'Seleccionar todas'}
-              </button>
+              {visible.length > 0 && (
+                <button type="button" onClick={toggleAllChecked}
+                  className="text-[11px] font-semibold text-emerald-700 underline flex-shrink-0">
+                  {allChecked ? 'Ninguna' : filtering ? 'Seleccionar filtradas' : 'Seleccionar todas'}
+                </button>
+              )}
             </div>
-            {results.map((it) => {
+            {visible.length === 0 && (
+              <p className="text-xs text-gray-500 p-3 rounded-lg bg-gray-50">
+                Ninguna coincidencia tiene “{filterText.trim()}”{filterCol >= 0 ? ' en esa columna' : ''}.
+              </p>
+            )}
+            {visible.map((it) => {
               // Varias filas con el mismo código (p. ej. la misma orden): "2 de 3".
               const same = results.filter((x) => normCode(x.code) === normCode(it.code))
               const pos = same.length > 1 && it.code ? same.indexOf(it) + 1 : 0

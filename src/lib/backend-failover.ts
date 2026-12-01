@@ -11,6 +11,10 @@
  * El estado se guarda en localStorage para que todas las pestañas lo compartan
  * y no "redescubran" la caída una por una.
  *
+ * Código al día: el principal solo se usa si su /health trae `apiLevel` >=
+ * MIN_API_LEVEL. Un principal que responde pero corre código viejo cuenta como
+ * caído (la sonda lo vuelve a usar en cuanto se actualice).
+ *
  * Seguridad ante duplicados: una petición que NO es GET solo se reenvía al
  * alternativo cuando sabemos que el principal no la procesó (error de conexión
  * o respuesta HTML de la plataforma). Un timeout de una mutación NO se reenvía
@@ -37,6 +41,38 @@ const DOWN_KEY = 'ommex_backend_primary_down_until'
 const DOWN_MS = 5 * 60_000
 const PROBE_EVERY_MS = 60_000
 const PROBE_TIMEOUT_MS = 8_000
+/**
+ * Nivel mínimo de API (campo `apiLevel` de /health) que necesita este frontend.
+ * Un servidor que responde pero con código VIEJO (sin `apiLevel` o menor) se
+ * trata como caído: atiende rutas que ya no coinciden ("Ruta no encontrada",
+ * marcas que se pierden). Debe ir a la par de API_LEVEL en backend/src/app.ts.
+ */
+export const MIN_API_LEVEL = 2
+/** Espera máxima a la primera comprobación antes de mandar la petición al alternativo. */
+const FIRST_CHECK_WAIT_MS = 3_000
+
+/** true si /health dice que el servidor tiene el nivel de API necesario. */
+export function isCompatibleHealth(body: unknown, min = MIN_API_LEVEL): boolean {
+  const level = Number((body as { apiLevel?: unknown } | null)?.apiLevel)
+  return Number.isFinite(level) && level >= min
+}
+
+/** Consulta /health del principal: true = responde y su código está al día. */
+async function primaryHealthy(): Promise<boolean> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = controller ? setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS) : null
+  try {
+    const res = await fetch(`${PRIMARY_ORIGIN}/health`, { cache: 'no-store', signal: controller?.signal })
+    if (!res.ok || !isAppResponse(res)) return false
+    const compatible = isCompatibleHealth(await res.json().catch(() => null))
+    if (!compatible) console.warn('[backend] el principal responde pero su código está desactualizado; se usa el alternativo')
+    return compatible
+  } catch {
+    return false
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
 
 let probeTimer: ReturnType<typeof setTimeout> | null = null
 let memDownUntil = 0
@@ -97,41 +133,47 @@ function markPrimaryUp(): void {
 async function probePrimary(): Promise<void> {
   probeTimer = null
   if (!isPrimaryDown()) { if (readDownUntil() > 0) markPrimaryUp(); return }
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
-  const timer = controller ? setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS) : null
-  try {
-    const res = await fetch(`${PRIMARY_ORIGIN}/health`, { cache: 'no-store', signal: controller?.signal })
-    if (res.ok && isAppResponse(res)) { markPrimaryUp(); return }
-  } catch { /* sigue caído */ } finally {
-    if (timer) clearTimeout(timer)
-  }
+  if (await primaryHealthy()) { markPrimaryUp(); return }
   writeDownUntil(Date.now() + DOWN_MS)
   scheduleProbe()
 }
 
 /**
- * Comprobación al cargar la app: si el principal no responde a /health, se
- * pasa al alternativo desde el inicio. Evita que lecturas servidas desde la
- * caché (service worker / localStorage) oculten que el principal está caído.
+ * Comprobación al cargar la app: si el principal no responde a /health (o su
+ * código está desactualizado), se pasa al alternativo desde el inicio. Evita
+ * que lecturas servidas desde la caché oculten que el principal no sirve.
  */
 export async function checkPrimaryNow(): Promise<void> {
   if (!enabled() || offline() || typeof window === 'undefined') return
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
-  const timer = controller ? setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS) : null
-  try {
-    const res = await fetch(`${PRIMARY_ORIGIN}/health`, { cache: 'no-store', signal: controller?.signal })
-    if (res.ok && isAppResponse(res)) { if (readDownUntil() > 0) markPrimaryUp(); return }
-  } catch { /* cae abajo */ } finally {
-    if (timer) clearTimeout(timer)
-  }
+  if (await primaryHealthy()) { if (readDownUntil() > 0) markPrimaryUp(); return }
   if (!offline()) markPrimaryDown()
 }
+
+/** Primera comprobación en curso: las peticiones esperan su resultado (con límite). */
+let firstCheck: Promise<void> | null = null
 
 if (typeof window !== 'undefined') {
   // Al arrancar: si quedó marcado caído de otra pestaña/sesión, retoma la sonda;
   // si no, verifica el principal una vez.
   if (isPrimaryDown()) scheduleProbe()
-  else void checkPrimaryNow()
+  else if (enabled()) firstCheck = checkPrimaryNow().finally(() => { firstCheck = null })
+}
+
+/**
+ * Espera la primera comprobación. Si tarda más de FIRST_CHECK_WAIT_MS, la
+ * petición va al alternativo (que tiene el código al día): nunca se manda al
+ * principal sin saber si su código es compatible.
+ */
+async function awaitFirstCheck(): Promise<'primary' | 'fallback'> {
+  const pending = firstCheck
+  if (!pending) return isPrimaryDown() ? 'fallback' : 'primary'
+  let timedOut = false
+  await Promise.race([
+    pending,
+    new Promise<void>((r) => setTimeout(() => { timedOut = true; r() }, FIRST_CHECK_WAIT_MS)),
+  ])
+  if (timedOut && firstCheck) return 'fallback'
+  return isPrimaryDown() ? 'fallback' : 'primary'
 }
 
 function scheduleProbe(): void {
@@ -171,7 +213,7 @@ export async function failoverFetch(url: string, init: RequestInit = {}, opts: F
   if (!enabled() || !url.startsWith(PRIMARY_ORIGIN)) return fetch(url, init)
   const altUrl = FALLBACK_ORIGIN + url.slice(PRIMARY_ORIGIN.length)
 
-  if (isPrimaryDown()) {
+  if ((await awaitFirstCheck()) === 'fallback') {
     scheduleProbe()
     return fetch(altUrl, init)
   }
