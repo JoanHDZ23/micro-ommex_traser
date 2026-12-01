@@ -26,7 +26,9 @@ import { NetworkError, apiRequest, searchInSheet, type Operation, type SheetSear
 import { getCompanyId } from '../lib/context'
 import { countStatus, effectiveQtyMode, getDbSettings, getSheetColumns, parseExpectedQty, type CountStatus } from '../lib/db-settings'
 import { SCAN_PRIORITY, topScanPriority, useHardwareScanner } from '../lib/hardware-scanner'
-import { isTriggerKey, type TriggerKeyboardMode } from '../lib/pda-scanner'
+import { type TriggerKeyboardMode } from '../lib/pda-scanner'
+import { isScanTrigger as isTriggerKey } from '../lib/trigger-keys'
+import { ScanSetupHelp } from './ScanSetupHelp'
 import { adjustReceivedDetailed, getActiveScope, migrateSheetMarks, receivedKey, undoReceived, useActiveScope, useReceivedMap } from '../lib/received-store'
 import { notifyToast } from '../lib/background-send'
 import { getReceivedHistory, reportNotFoundCode, warmSheetCache, type ReceivedHistoryEntry } from '../lib/api'
@@ -1014,6 +1016,7 @@ export function ScanLookupModal() {
                   </p>
                 </>
               )}
+              <ScanSetupHelp />
               <ScanDiagnostics />
             </div>
           </div>

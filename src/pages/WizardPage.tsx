@@ -13,6 +13,14 @@ import { ImageEditor } from '../components/ImageEditor'
 import { Button, ErrorState, LoadingState, Modal, ModalSurface } from '../components/ui'
 import { cachePhoto, claimForegroundUpload, cleanExpiredPhotos, getCachedPhotos, markAsUploaded, releaseForegroundUpload, resetPendingForRetry, uploadPendingInBackground, type CachedPhoto } from '../lib/photo-cache'
 import { PHOTOS_PER_REQUEST, uploadInChunks, withTimeout } from '../lib/upload-chunks'
+import { isTransientError, noteNetworkFailure, photosPerRequest } from '../lib/photo-retry'
+
+/** Señal débil o servidor ocupado: se detiene la tanda y el resto queda para el reintento automático. */
+function stopOnWeakSignal(err: unknown): boolean {
+  const transient = isTransientError(err)
+  if (transient) noteNetworkFailure()
+  return transient
+}
 import { findDbProduct } from '../lib/product-variant'
 import { indexAfterRemove, rotateDataUrl } from '../lib/image-edit'
 import { getFrequentTemplates, saveTemplate, deleteTemplate, type TextTemplate } from '../lib/text-templates'
@@ -914,7 +922,8 @@ export function WizardPage() {
     // Subida en tandas pequeñas: cada petición termina rápido y, si una falla,
     // las demás ya quedaron en el servidor. Las fallidas se reintentan solas.
     claimForegroundUpload(cachedIds)
-    const r = await uploadInChunks(items, PHOTOS_PER_REQUEST, async (part, start) => {
+    // Señal débil (o un fallo reciente): de 1 en 1, cada petición es pequeña.
+    const r = await uploadInChunks(items, photosPerRequest(PHOTOS_PER_REQUEST), async (part, start) => {
         if (targetProduct) {
           await uploadProductPhotosBatch({ trackingCode, productCode: targetProduct, groupId, comment, clientTimestamp, mimeType: 'image/jpeg', photos: part })
         } else {
@@ -924,7 +933,7 @@ export function WizardPage() {
           try { await markAsUploaded(id) } catch { /* se reconcilia por clientKey */ }
         }
         setFeedback(`⏳ Subiendo fotos… ${Math.min(start + part.length, items.length)} de ${items.length}`)
-      }, { isFatal: (err) => err instanceof NetworkError })
+      }, { isFatal: stopOnWeakSignal })
       .finally(() => releaseForegroundUpload(cachedIds))
     void loadOperation()
     if (r.failed.length === 0) {
@@ -1569,7 +1578,7 @@ export function WizardPage() {
         }
         // Pocas fotos por petición: cada una termina rápido, la barra avanza y
         // si una falla las demás ya quedaron en el servidor.
-        const r = await uploadInChunks(entries, PHOTOS_PER_REQUEST, async (part) => {
+        const r = await uploadInChunks(entries, photosPerRequest(PHOTOS_PER_REQUEST), async (part) => {
           const items = part.map((e) => e.item)
           if (g.product) {
             await uploadProductPhotosBatch({ trackingCode, productCode: g.product, groupId, comment: message, clientTimestamp, mimeType: 'image/jpeg', photos: items })
@@ -1580,7 +1589,7 @@ export function WizardPage() {
           okCount += part.length
           // Opción 10: avanza la barra con las fotos ya confirmadas por el servidor.
           setTrayUploadProgress((prev) => (prev ? { ...prev, done: Math.min(prev.total, prev.done + part.length) } : prev))
-        }, { isFatal: (err) => err instanceof NetworkError })
+        }, { isFatal: stopOnWeakSignal })
         // Las que fallaron quedan en el dispositivo y se reintentan solas.
         if (r.failed.length > 0) failed = true
       }
@@ -1939,22 +1948,31 @@ export function WizardPage() {
     if (!trackingCode) return
     setFeedback(null)
 
-    // 1. Guardar en cache local (instantáneo)
+    // 1. Guardar en cache local (instantáneo); trae su clave de idempotencia.
     const cached = await cachePhoto({ trackingCode, base64, comment })
     setLocalPhotos((prev) => [...prev, cached])
     setFeedback('✓ Foto guardada')
     const clientTimestamp = new Date(cached.timestamp).toISOString()
 
-    // 2. Subir a Drive en background
+    // 2. Subir en segundo plano. Con la MISMA clientKey que el reintento
+    // automático (no se duplica si el servidor ya la guardó) y reservada para
+    // que el segundo plano no la envíe a la vez.
+    claimForegroundUpload([cached.id])
     void (async () => {
       try {
         await apiRequest<UploadPhotoResponse>('/photos/upload', {
           method: 'POST',
-          body: { trackingCode, stepIndex: 0, base64Image: base64, mimeType: 'image/jpeg', comment, clientTimestamp },
+          body: { trackingCode, stepIndex: 0, base64Image: base64, mimeType: 'image/jpeg', comment, clientTimestamp, clientKey: cached.clientKey },
         })
         await markAsUploaded(cached.id)
         await loadOperation()
-      } catch { /* will show as pending with 🕐 */ }
+      } catch (err) {
+        // Queda en el dispositivo: el segundo plano la reintenta sola.
+        if (isTransientError(err)) noteNetworkFailure()
+        try { window.dispatchEvent(new CustomEvent('photo-cache:retry-soon')) } catch { /* noop */ }
+      } finally {
+        releaseForegroundUpload([cached.id])
+      }
     })()
   }
 

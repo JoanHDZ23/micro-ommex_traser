@@ -5,6 +5,8 @@ import { invalidateTracerFeaturesCache } from '../lib/tracer-features'
 import { openScanLookup } from '../lib/scan-lookup'
 import { resolveScanMethod } from '../lib/scan-method'
 import { getSinkMode, installScanSink, sinkEnabled, subscribeSinkMode } from '../lib/scan-sink'
+import { onScanDelivered } from '../lib/hardware-scanner'
+import { noteKeyForTrigger, noteScanArrived } from '../lib/trigger-keys'
 import { OfflineBanner } from './OfflineBanner'
 import { UpdateBanner } from './UpdateBanner'
 import { ScanLookupModal } from './ScanLookupModal'
@@ -20,6 +22,15 @@ export function Layout() {
     if (!sinkEnabled(sinkMode)) return
     return installScanSink()
   }, [sinkMode])
+
+  // Aprende solo el botón SCAN de cualquier PDA: la tecla especial que llega
+  // justo antes de una lectura se guarda como gatillo de este equipo.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => noteKeyForTrigger(e)
+    window.addEventListener('keydown', onKey, true)
+    const off = onScanDelivered(noteScanArrived)
+    return () => { window.removeEventListener('keydown', onKey, true); off() }
+  }, [])
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {

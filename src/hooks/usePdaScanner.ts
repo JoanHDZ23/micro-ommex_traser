@@ -19,8 +19,10 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type PointerEvent, type RefObject } from 'react'
 import { SCAN_PRIORITY, useHardwareScanner } from '../lib/hardware-scanner'
 import {
-  MIN_SCAN_LEN, READING_TIMEOUT_MS, cleanScanCode, createScanDeduper, isTriggerKey, scannedInsertion, type TriggerPhase,
+  MIN_SCAN_LEN, READING_TIMEOUT_MS, cleanScanCode, createScanDeduper, scannedInsertion, type TriggerPhase,
 } from '../lib/pda-scanner'
+// Gatillo de cualquier PDA: lista conocida + el botón aprendido en este equipo.
+import { isScanTrigger as isTriggerKey, noteScanArrived } from '../lib/trigger-keys'
 import { markKeyEventsSeen } from '../lib/scan-sink'
 
 export type ScanSource = 'keyboard' | 'input' | 'paste' | 'manual'
@@ -165,6 +167,8 @@ export function usePdaScanner(opts: UsePdaScannerOptions): UsePdaScannerResult {
     setValue('')
     // El lector manda teclas normales: no hace falta abrir el teclado al escanear.
     if (source === 'keyboard') markKeyEventsSeen()
+    // Si justo antes llegó una tecla desconocida, era el gatillo: se aprende.
+    if (source !== 'manual') noteScanArrived()
     // Tras una lectura se vuelve al modo sin teclado.
     if (source !== 'manual') setTyping(false)
     // Teclado abierto por el gatillo (también si el lector mandó Enter = "Buscar").

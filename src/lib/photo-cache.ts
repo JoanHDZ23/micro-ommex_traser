@@ -7,15 +7,17 @@
  */
 
 import { withTimeout } from './upload-chunks'
+import {
+  MAX_REJECTIONS, afterFailure, isReadyToUpload, isTransientError, noteNetworkFailure, noteUploadSuccess, photosPerRequest,
+} from './photo-retry'
 
 const DB_NAME = 'ommex-photo-cache'
 const STORE_NAME = 'photos'
 const DB_VERSION = 1
 const EXPIRY_MS = 7 * 24 * 60 * 60 * 1000 // 7 días — protege fotos capturadas en turnos largos sin conexión
 
-/** Tope de reintentos de subida por foto: evita que una foto corrupta o un
- *  endpoint que siempre falla consuman batería/red en cada ciclo de sync. */
-const MAX_UPLOAD_ATTEMPTS = 6
+/** Tope de RECHAZOS del servidor por foto (la señal débil no cuenta: ver photo-retry). */
+const MAX_UPLOAD_ATTEMPTS = MAX_REJECTIONS
 
 export interface CachedPhoto {
   id: string // trackingCode_stepIndex_timestamp
@@ -29,8 +31,10 @@ export interface CachedPhoto {
   /** Clave de idempotencia enviada al servidor; sirve para reconciliar la foto
    *  local con la confirmada por el servidor (match por clientKey). */
   clientKey?: string
-  /** Nº de intentos de subida fallidos (para backoff y tope de reintentos). */
+  /** Nº de RECHAZOS del servidor (para backoff y tope de reintentos). */
   uploadAttempts?: number
+  /** Nº de fallos pasajeros (sin señal / tiempo agotado): no cuentan para el tope. */
+  netFailures?: number
   /** Timestamp del último intento fallido (para no reintentar en ráfaga). */
   lastAttemptAt?: number
 }
@@ -154,6 +158,9 @@ export async function cachePhoto(photo: Omit<CachedPhoto, 'id' | 'timestamp' | '
 
   const cached: CachedPhoto = {
     ...photo,
+    // Siempre con clave de idempotencia: si una subida expira pero el servidor
+    // la guardó, el reintento no crea una foto duplicada.
+    clientKey: photo.clientKey || `${photo.trackingCode}:${new Date(timestamp).toISOString()}:${rand}`,
     id,
     dataUrl: `data:image/jpeg;base64,${photo.base64}`,
     base64: photo.base64,
@@ -189,11 +196,13 @@ export async function markAsUploaded(id: string): Promise<void> {
   await updatePhoto(id, (p) => { p.uploaded = true })
 }
 
-/** Registra un intento fallido de subida (incrementa contador + marca hora). */
-async function recordFailedAttempt(id: string): Promise<void> {
+/** Registra un intento fallido: los pasajeros (señal) no cuentan para el tope. */
+async function recordFailedAttempt(id: string, transient: boolean): Promise<void> {
   await updatePhoto(id, (p) => {
-    p.uploadAttempts = (p.uploadAttempts ?? 0) + 1
-    p.lastAttemptAt = Date.now()
+    const next = afterFailure(p, transient, Date.now())
+    p.uploadAttempts = next.uploadAttempts
+    p.netFailures = next.netFailures
+    p.lastAttemptAt = next.lastAttemptAt
   })
 }
 
@@ -226,7 +235,7 @@ export async function getCachedPhotoUrl(id: string): Promise<string | null> {
 }
 
 /** Datos LIVIANOS de una foto pendiente (sin base64/dataUrl). */
-export type PendingMeta = Pick<CachedPhoto, 'id' | 'trackingCode' | 'productCode' | 'uploadAttempts' | 'lastAttemptAt' | 'timestamp'>
+export type PendingMeta = Pick<CachedPhoto, 'id' | 'trackingCode' | 'productCode' | 'uploadAttempts' | 'netFailures' | 'lastAttemptAt' | 'timestamp'>
 
 /**
  * Lista las fotos pendientes SIN acumular sus imágenes en memoria: con un
@@ -246,6 +255,7 @@ export async function getPendingMeta(): Promise<PendingMeta[]> {
           trackingCode: p.trackingCode,
           productCode: p.productCode,
           uploadAttempts: p.uploadAttempts,
+          netFailures: p.netFailures,
           lastAttemptAt: p.lastAttemptAt,
           timestamp: p.timestamp,
         })
@@ -291,6 +301,7 @@ export async function resetPendingForRetry(): Promise<number> {
       const photo = cursor.value as CachedPhoto
       if (!photo.uploaded) {
         photo.uploadAttempts = 0
+        photo.netFailures = 0
         photo.lastAttemptAt = 0
         cursor.update(photo)
         reset++
@@ -338,21 +349,6 @@ export async function cleanExpiredPhotos(): Promise<number> {
   })
 }
 
-/** Backoff mínimo entre reintentos de una misma foto fallida (crece con los
- *  intentos): 0s, 5s, 15s, 60s, 5min… para no martillar un endpoint caído. */
-function backoffMs(attempts: number): number {
-  const steps = [0, 5_000, 15_000, 60_000, 300_000]
-  return steps[Math.min(attempts, steps.length - 1)]
-}
-
-/** True si la foto está lista para (re)intentar según su backoff y tope. */
-function isReadyToUpload(photo: Pick<CachedPhoto, 'uploadAttempts' | 'lastAttemptAt'>, now: number): boolean {
-  const attempts = photo.uploadAttempts ?? 0
-  if (attempts >= MAX_UPLOAD_ATTEMPTS) return false
-  const last = photo.lastAttemptAt ?? 0
-  return now - last >= backoffMs(attempts)
-}
-
 /** Clave de agrupación para subir fotos juntas en un único batch atómico. */
 function groupKey(photo: Pick<CachedPhoto, 'trackingCode' | 'productCode'>): string {
   return `${photo.trackingCode}::${photo.productCode ?? '__general__'}`
@@ -382,7 +378,7 @@ async function ensureProductExists(api: ApiFn, trackingCode: string, productCode
 /** Sube una tanda de fotos del mismo registro/producto en una sola petición
  *  batch (atómica e idempotente). Marca como subidas las que confirme el
  *  servidor y registra el fallo en las demás para su backoff. */
-async function uploadGroup(api: ApiFn, photos: CachedPhoto[]): Promise<number> {
+async function uploadGroup(api: ApiFn, photos: CachedPhoto[]): Promise<{ uploaded: number; transient: boolean }> {
   const first = photos[0]
   // groupId estable para la tanda (álbum). Reusa el de la primera foto si lo
   // trae en su clientKey; si no, genera uno derivado del grupo.
@@ -406,15 +402,18 @@ async function uploadGroup(api: ApiFn, photos: CachedPhoto[]): Promise<number> {
     if (first.productCode) await ensureProductExists(api, first.trackingCode, first.productCode)
     await api(endpoint, { method: 'POST', body })
     for (const p of photos) await markAsUploaded(p.id)
-    return photos.length
-  } catch {
-    // El batch falló completo: registra el intento en cada foto para aplicar
-    // backoff y no reintentar en ráfaga en el siguiente ciclo.
-    for (const p of photos) await recordFailedAttempt(p.id)
-    console.warn(`[photo-cache] Batch upload failed for ${groupKey(first)} (${photos.length} fotos)`)
+    noteUploadSuccess()
+    return { uploaded: photos.length, transient: false }
+  } catch (err) {
+    // Falló la tanda: se registra en cada foto. Sin señal o servidor ocupado es
+    // PASAJERO (no agota los reintentos); un rechazo del servidor sí cuenta.
+    const transient = isTransientError(err)
+    if (transient) noteNetworkFailure()
+    for (const p of photos) await recordFailedAttempt(p.id, transient)
+    console.warn(`[photo-cache] Batch upload failed for ${groupKey(first)} (${photos.length} fotos, ${transient ? 'pasajero' : 'rechazo'})`)
     // Avisa a la UI (banner) que quedaron fotos pendientes/sin enviar.
     try { window.dispatchEvent(new CustomEvent('photo-cache:pending')) } catch { /* SSR */ }
-    return 0
+    return { uploaded: 0, transient }
   }
 }
 
@@ -472,13 +471,20 @@ async function runPendingUpload(apiRequest: ApiFn): Promise<number> {
 
   let uploaded = 0
   for (const metas of groups.values()) {
-    // Lotes pequeños: solo UPLOAD_CHUNK_SIZE fotos completas en memoria a la vez.
-    for (let i = 0; i < metas.length; i += UPLOAD_CHUNK_SIZE) {
-      const chunk = metas.slice(i, i + UPLOAD_CHUNK_SIZE)
+    // Lotes pequeños (de 1 en 1 con señal débil): pocas fotos en memoria y cada
+    // petición termina aunque la señal sea mala.
+    for (let i = 0; i < metas.length;) {
+      const size = photosPerRequest(UPLOAD_CHUNK_SIZE)
+      const chunk = metas.slice(i, i + size)
+      i += chunk.length
       const photos = (await Promise.all(chunk.map((m) => getPhotoById(m.id))))
         .filter((p): p is CachedPhoto => Boolean(p) && !p!.uploaded)
       if (photos.length === 0) continue
-      uploaded += await uploadGroup(apiRequest, photos)
+      const r = await uploadGroup(apiRequest, photos)
+      uploaded += r.uploaded
+      // Sin señal no tiene sentido seguir esperando el tiempo máximo de cada
+      // tanda: se detiene y el resto se reintenta en el siguiente ciclo.
+      if (r.transient) return uploaded
     }
   }
   return uploaded

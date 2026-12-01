@@ -273,7 +273,8 @@ export async function apiRequest<T>(endpoint: string, options: ApiOptions = {}):
       if (cached !== undefined) return cached as T
     }
     const msg = (data as { message?: string } | null)?.message
-    throw new Error(msg || `Error ${response.status}${response.statusText ? ` · ${response.statusText}` : ''}`)
+    // `status`: permite distinguir fallos pasajeros (503, 429…) de rechazos reales.
+    throw Object.assign(new Error(msg || `Error ${response.status}${response.statusText ? ` · ${response.statusText}` : ''}`), { status: response.status })
   }
 
   // Guarda la respuesta exitosa de GET para lectura offline posterior.

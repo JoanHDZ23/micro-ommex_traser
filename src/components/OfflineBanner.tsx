@@ -44,6 +44,13 @@ export function OfflineBanner() {
     setSyncMsg(null)
     setDiscarded(0)
     let discardCount = 0
+    // Pantalla encendida mientras se envía: si la PDA se apaga sola, Android
+    // suspende la página y la subida se corta a medias.
+    let wake: { release: () => Promise<void> } | null = null
+    try {
+      const wl = (navigator as unknown as { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock
+      if (wl && document.visibilityState === 'visible') wake = await wl.request('screen').catch(() => null)
+    } catch { /* sin soporte */ }
     try {
       // Reintento manual: reinicia el backoff para subir ya mismo.
       if (force) { try { await resetPendingForRetry() } catch { /* noop */ } }
@@ -73,11 +80,18 @@ export function OfflineBanner() {
     } catch {
       setSyncMsg('No se pudo sincronizar. Reintentando cuando haya red.')
     } finally {
+      try { await wake?.release() } catch { /* ya liberado */ }
       syncingRef.current = false
       setSyncing(false)
       await refreshCount()
     }
   }, [refreshCount])
+
+  // Pide al navegador que NO borre el almacenamiento del equipo (fotos sin
+  // enviar) cuando le falte espacio. Chrome lo concede a apps instaladas/usadas.
+  useEffect(() => {
+    try { void navigator.storage?.persist?.().catch(() => false) } catch { /* sin soporte */ }
+  }, [])
 
   useEffect(() => {
     // Al montar: refrescar el conteo y, si ya hay pendientes con red, sincronizar.
@@ -98,6 +112,20 @@ export function OfflineBanner() {
       if (retryTimer) clearTimeout(retryTimer)
       retryTimer = setTimeout(() => { if (navigator.onLine) void autoSync() }, 8000)
     }
+
+    // Al volver a la app (la PDA suspende la página con la pantalla apagada) o
+    // cuando cambia la señal (Wi-Fi ↔ datos, mejora la cobertura): se reintenta
+    // enseguida en vez de esperar al siguiente ciclo de 30 s.
+    const syncIfPending = () => {
+      if (!navigator.onLine || syncingRef.current) return
+      void Promise.all([queueCount().catch(() => 0), countPendingUploads().catch(() => 0)])
+        .then(([q, photos]) => { if (q + photos > 0) void autoSync() })
+        .catch(() => {})
+    }
+    const handleVisible = () => { if (document.visibilityState === 'visible') syncIfPending() }
+    const conn = (navigator as unknown as { connection?: EventTarget }).connection
+    document.addEventListener('visibilitychange', handleVisible)
+    conn?.addEventListener?.('change', syncIfPending)
 
     window.addEventListener('online',  handleOnline)
     window.addEventListener('offline', handleOffline)
@@ -120,6 +148,8 @@ export function OfflineBanner() {
     }, 30_000)
 
     return () => {
+      document.removeEventListener('visibilitychange', handleVisible)
+      conn?.removeEventListener?.('change', syncIfPending)
       window.removeEventListener('online',  handleOnline)
       window.removeEventListener('offline', handleOffline)
       window.removeEventListener('sync-queue:enqueued', handleEnqueue)
