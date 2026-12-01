@@ -20,6 +20,27 @@ export function filterRows<T extends FilterableRow>(items: T[], col: number, tex
   })
 }
 
+/** Filtros por columna activos: { índice: texto } sin los vacíos, ya normalizados. */
+export function activeColumnFilters(filters: Record<number, string>): Array<{ col: number; words: string[] }> {
+  return Object.entries(filters)
+    .map(([col, text]) => ({ col: Number(col), words: foldText(text).split(/\s+/).filter(Boolean) }))
+    .filter((f) => Number.isInteger(f.col) && f.col >= 0 && f.words.length > 0)
+}
+
+/**
+ * Índices de las filas que cumplen TODOS los filtros por columna (AND entre
+ * columnas; en cada columna, todas las palabras). Sin filtros → todas.
+ */
+export function matchColumnFilters(rows: unknown[][], filters: Record<number, string>): number[] {
+  const active = activeColumnFilters(filters)
+  const out: number[] = []
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i] ?? []
+    if (active.every((f) => { const v = foldText(row[f.col]); return f.words.every((w) => v.includes(w)) })) out.push(i)
+  }
+  return out
+}
+
 /** Columnas que vale la pena ofrecer en el selector: con encabezado o con algún dato. */
 export function filterableColumns(headers: string[], items: FilterableRow[]): Array<{ index: number; label: string }> {
   const n = Math.max(headers.length, ...items.map((it) => it.row?.length ?? 0), 0)

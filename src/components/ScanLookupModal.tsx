@@ -18,8 +18,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
-  AlertTriangle, ArrowLeft, Camera, CheckCircle2, CheckSquare, ClipboardList, FolderInput, Loader2, Minus, Package, Plus, ScanLine, Search,
-  Square, Volume2, VolumeX, WifiOff,
+  AlertTriangle, ArrowLeft, Camera, CheckCircle2, CheckSquare, ClipboardList, Filter, FolderInput, Loader2, Minus, Package, Plus, ScanLine, Search,
+  Square, Volume2, VolumeX, WifiOff, X,
 } from 'lucide-react'
 import { Modal } from './ui'
 import { NetworkError, apiRequest, searchInSheet, type Operation, type SheetSearchItem } from '../lib/api'
@@ -33,7 +33,7 @@ import { getReceivedHistory, reportNotFoundCode, warmSheetCache, type ReceivedHi
 import { normCode, searchResultMarkKeys, type RowMark } from '../lib/mark-keys'
 import { getOfflineSheetData } from '../lib/local-tables'
 import { normalizeScannedCode, withoutCheckChar } from '../lib/barcode-scan'
-import { filterRows, filterableColumns } from '../lib/result-filter'
+import { activeColumnFilters, filterRows, matchColumnFilters } from '../lib/result-filter'
 import { SearchField } from './ui/SearchField'
 import { isScanSoundOn, playScanSound, setScanSoundOn } from '../lib/scan-sound'
 import { resolveScanMethod, setScanMethod, useScanMethod, type ScanMethod } from '../lib/scan-method'
@@ -63,6 +63,8 @@ function reportMissing(companyId: string, code: string, sheetId?: string, scope?
 }
 
 const COPY_MAX_AGE_MS = 6 * 60 * 60 * 1000
+/** Filas que se dibujan a la vez en la lista (los filtros pueden devolver la tabla entera). */
+const MAX_SHOWN = 200
 
 /** ¿La lectura es del producto abierto? (también si trae el carácter de control de Code 39). */
 function isSameScan(productCode: string, scanned: string): boolean {
@@ -221,17 +223,108 @@ export function ScanLookupModal() {
   const searchColLabel = searchColumns.find((c) => c.index === searchCol)?.label
 
   // ── Filtro de la lista: texto en cualquier columna (o en una elegida) ────
-  const [filterCol, setFilterCol] = useState(-1)
   const [filterText, setFilterText] = useState('')
-  const filterColumns = useMemo(() => filterableColumns(headers, results), [headers, results])
-  const visible = useMemo(() => filterRows(results, filterCol, filterText), [results, filterCol, filterText])
-  const filtering = filterText.trim() !== ''
+
+  // ── Filtros por columna (estilo Excel): { índice: texto }, se aplican con AND ──
+  // Sin búsqueda: filtran TODA la tabla (copia en el equipo). Con búsqueda:
+  // afinan los resultados. Se mantienen al escanear otro código.
+  const [colFilters, setColFilters] = useState<Record<number, string>>({})
+  const [showColFilters, setShowColFilters] = useState(false)
+  const [appliedColFilters, setAppliedColFilters] = useState<Record<number, string>>({})
+  useEffect(() => {
+    // Pequeña pausa: no se recorre la tabla en cada tecla.
+    const t = setTimeout(() => setAppliedColFilters(colFilters), 200)
+    return () => clearTimeout(t)
+  }, [colFilters])
+  const setColFilter = (col: number, text: string) => setColFilters((prev) => ({ ...prev, [col]: text }))
+  const activeCF = useMemo(() => activeColumnFilters(appliedColFilters), [appliedColFilters])
+  const activeCFCount = useMemo(() => activeColumnFilters(colFilters).length, [colFilters])
+  const tableMode = !code && activeCF.length > 0
+  const [tableNote, setTableNote] = useState<string | null>(null)
+  const [tableLoading, setTableLoading] = useState(false)
+
+  // Sin búsqueda + filtros: las filas de TODA la tabla que los cumplen.
+  useEffect(() => {
+    if (!open || code) return
+    const sheetId = db?.primarySheetId
+    if (!sheetId || !companyId) return
+    if (activeCF.length === 0) {
+      setTableNote(null)
+      if (status === 'done' && !selected) { setResults([]); setTotal(0); setStatus('idle') }
+      return
+    }
+    let alive = true
+    const apply = () => {
+      const table = getOfflineSheetData(companyId, sheetId)
+      if (!table) return false
+      const cols = getSheetColumns(companyId, sheetId)
+      const codeCol = db?.codeColumn ?? cols.codeColumn ?? 0
+      const descCol = db?.descColumn ?? cols.descColumn ?? -1
+      const idx = matchColumnFilters(table.rows, appliedColFilters)
+      const items: SheetSearchItem[] = idx.map((i) => {
+        const row = table.rows[i] ?? []
+        const data: Record<string, string> = {}
+        table.headers.forEach((h, c) => { data[h || `Columna ${c + 1}`] = String(row[c] ?? '') })
+        return {
+          rowIndex: i,
+          code: String(row[codeCol] ?? '').trim(),
+          descripcion: descCol >= 0 ? String(row[descCol] ?? '').trim() : '',
+          row,
+          data,
+        }
+      })
+      setMarks(searchResultMarkKeys(items, sheetId, { rows: table.rows, codeCol }))
+      setHeaders(table.headers)
+      setResults(items)
+      setTotal(items.length)
+      setSelected(null)
+      setStatus('done')
+      setTableNote(table.rowsTruncated ? 'La copia de la tabla en el equipo está incompleta: puede faltar alguna fila.' : null)
+      return true
+    }
+    if (apply()) return
+    // Aún no hay copia de la tabla en el equipo: se descarga y se filtra.
+    if (!navigator.onLine) { setTableNote('Sin copia de la tabla en el equipo: conéctate una vez para poder filtrarla.'); return }
+    setTableLoading(true)
+    void warmSheetCache(sheetId, companyId, { force: true })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!alive) return
+        setTableLoading(false)
+        if (!apply()) setTableNote('No se pudo cargar la tabla para filtrar. Intenta de nuevo.')
+      })
+    return () => { alive = false }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, code, activeCF, appliedColFilters, db?.primarySheetId, companyId])
+
+  const visible = useMemo(() => {
+    const byText = filterRows(results, -1, filterText)
+    if (activeCF.length === 0 || tableMode) return byText // en modo tabla ya vienen filtradas
+    const idx = new Set(matchColumnFilters(byText.map((it) => it.row ?? []), appliedColFilters))
+    return byText.filter((_, i) => idx.has(i))
+  }, [results, filterText, activeCF, appliedColFilters, tableMode])
+  // Se dibujan como máximo MAX_SHOWN filas (la lista completa puede ser la tabla entera).
+  const shown = useMemo(() => visible.slice(0, MAX_SHOWN), [visible])
+  // "1 de 3" para filas con el mismo código (sin recorrer la lista por cada fila).
+  const samePos = useMemo(() => {
+    const groups = new Map<string, SheetSearchItem[]>()
+    for (const it of results) {
+      const k = normCode(it.code)
+      if (!k) continue
+      const g = groups.get(k)
+      if (g) g.push(it); else groups.set(k, [it])
+    }
+    const out = new Map<SheetSearchItem, { pos: number; of: number }>()
+    for (const g of groups.values()) if (g.length > 1) g.forEach((it, i) => out.set(it, { pos: i + 1, of: g.length }))
+    return out
+  }, [results])
+  const filtering = filterText.trim() !== '' || (activeCF.length > 0 && !tableMode)
   // "Seleccionar todas" actúa sobre lo que se ve (lo filtrado).
-  const allChecked = visible.length > 0 && visible.every((it) => checked.has(it.rowIndex))
+  const allChecked = shown.length > 0 && shown.every((it) => checked.has(it.rowIndex))
   const toggleAllChecked = () => setChecked((prev) => {
     const next = new Set(prev)
-    if (allChecked) visible.forEach((it) => next.delete(it.rowIndex))
-    else visible.forEach((it) => next.add(it.rowIndex))
+    if (allChecked) shown.forEach((it) => next.delete(it.rowIndex))
+    else shown.forEach((it) => next.add(it.rowIndex))
     return next
   })
   // Cantidad A SUMAR por fila seleccionada (por defecto 1).
@@ -323,7 +416,7 @@ export function ScanLookupModal() {
     setChecked(new Set())
     setBulkQty(new Map())
     setFilterText('')
-    setFilterCol(-1)
+    setTableNote(null)
     setSaveError(null)
     setPickOp(false)
     const cfg = getDbSettings(companyId)
@@ -743,7 +836,87 @@ export function ScanLookupModal() {
               Quitar
             </button>
           )}
+          {/* Filtros por columna (estilo Excel) */}
+          <button type="button" onClick={() => setShowColFilters((v) => !v)}
+            aria-expanded={showColFilters} aria-controls="scan-col-filters"
+            title="Filtros por columna"
+            className={`h-9 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 flex-shrink-0 ${activeCFCount > 0 ? 'border-emerald-500 bg-emerald-600 text-white' : 'border-gray-200 bg-white text-gray-700'}`}>
+            <Filter className="w-3.5 h-3.5" />
+            Filtros{activeCFCount > 0 ? ` (${activeCFCount})` : ''}
+          </button>
         </div>
+
+        {showColFilters && (
+          <div id="scan-col-filters" className="p-3 rounded-xl bg-gray-50 border border-gray-200 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-gray-600 uppercase tracking-wide flex items-center gap-1.5">
+                <Filter className="w-3.5 h-3.5 text-emerald-600" /> Filtros por columna
+              </span>
+              <div className="flex items-center gap-2">
+                {activeCFCount > 0 && (
+                  <button type="button" onClick={() => setColFilters({})}
+                    className="text-[11px] font-semibold text-red-600 underline">
+                    Limpiar todo
+                  </button>
+                )}
+                <button type="button" onClick={() => setShowColFilters(false)} aria-label="Cerrar filtros"
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-200">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            {searchColumns.length === 0 ? (
+              <p className="text-[11px] text-gray-500">Las columnas aparecen al tener la copia de la tabla en el equipo o después de la primera búsqueda.</p>
+            ) : (
+              <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+                {searchColumns.map((c) => {
+                  const v = colFilters[c.index] ?? ''
+                  return (
+                    <label key={c.index} className="block min-w-0 space-y-1">
+                      <span className="text-[11px] font-medium text-gray-600 truncate block" title={c.label}>{c.label}</span>
+                      <span className="relative block">
+                        <input value={v} onChange={(e) => setColFilter(c.index, e.target.value)}
+                          placeholder="Filtrar…" aria-label={`Filtrar por ${c.label}`}
+                          autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+                          className={`block w-full rounded-lg border bg-white px-2.5 py-1.5 pr-7 text-xs text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 ${v.trim() ? 'border-emerald-500' : 'border-gray-200'}`} />
+                        {v && (
+                          <button type="button" onClick={() => setColFilter(c.index, '')} aria-label={`Quitar filtro de ${c.label}`}
+                            className="absolute right-1.5 inset-y-0 my-auto w-5 h-5 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-700">
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </span>
+                    </label>
+                  )
+                })}
+              </div>
+            )}
+            <p className="text-[10px] text-gray-400">
+              {code
+                ? 'Afinan los resultados de la búsqueda actual.'
+                : 'Sin búsqueda, filtran toda la tabla. Se combinan entre sí y se mantienen al escanear.'}
+            </p>
+          </div>
+        )}
+        {/* Filtros activos (con el panel cerrado) */}
+        {!showColFilters && activeCFCount > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {activeColumnFilters(colFilters).map((f) => (
+              <span key={f.col} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 text-[11px] font-medium border border-emerald-200">
+                <span className="font-semibold">{searchColumns.find((c) => c.index === f.col)?.label ?? `Col ${f.col + 1}`}:</span>
+                <span className="max-w-[120px] truncate">{colFilters[f.col]}</span>
+                <button type="button" onClick={() => setColFilter(f.col, '')} aria-label="Quitar filtro" className="hover:opacity-70">
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        {tableLoading && (
+          <div className="flex items-center gap-2 text-xs text-gray-500 justify-center py-2">
+            <Loader2 className="w-4 h-4 animate-spin" /> Cargando la tabla para filtrar…
+          </div>
+        )}
         {searchColumns.length === 0 && (
           <p className="text-[10px] text-gray-400 -mt-1">Las columnas aparecen después de la primera búsqueda (o al tener la copia de la tabla en el equipo).</p>
         )}
@@ -756,16 +929,16 @@ export function ScanLookupModal() {
           </p>
         )}
 
-        {code && (
+        {(code || (selected && tableMode)) && (
           <div className="flex items-center gap-2 text-xs text-gray-500 flex-wrap">
-            {selected && results.length > 1 ? (
+            {selected && (results.length > 1 || tableMode) ? (
               // Producto abierto desde la lista: tocar la búsqueda vuelve a los resultados.
               <button type="button" onClick={backToResults}
                 title="Volver a los resultados de la búsqueda"
                 className="inline-flex items-center gap-1.5 font-mono text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded break-all hover:bg-emerald-100 active:scale-95">
                 <ArrowLeft className="w-3.5 h-3.5 flex-shrink-0" />
-                {code}
-                <span className="font-sans text-[11px] font-medium text-emerald-700">· {results.length} resultados</span>
+                {code || <span className="font-sans">Filtros</span>}
+                <span className="font-sans text-[11px] font-medium text-emerald-700">· {tableMode ? visible.length : results.length} resultados</span>
               </button>
             ) : (
               <span className="font-mono text-sm font-semibold text-gray-800 bg-gray-100 px-2 py-1 rounded break-all">{code}</span>
@@ -873,7 +1046,9 @@ export function ScanLookupModal() {
           <div className="flex items-center gap-2 p-3 rounded-lg bg-red-50 text-red-700 text-xs">
             <Package className="w-4 h-4 flex-shrink-0" />
             <span>
-              {searchCol >= 0
+              {tableMode
+                ? 'Ninguna fila de la tabla cumple los filtros por columna.'
+                : searchCol >= 0
                 ? `No se encontró “${code}” en la columna ${searchColLabel ?? searchCol + 1}.`
                 : `No se encontró “${code}”. Quedó registrado como código no encontrado.`}
             </span>
@@ -881,48 +1056,49 @@ export function ScanLookupModal() {
         )}
 
         {/* Varias coincidencias sin código exacto: elegir la correcta */}
-        {status === 'done' && !selected && results.length > 1 && (
+        {status === 'done' && !selected && (results.length > 1 || (tableMode && results.length > 0)) && (
           <div className="space-y-1.5">
-            {/* Filtro: texto en cualquier columna o en una columna elegida */}
-            <div className="flex items-center gap-2">
-              <select value={filterCol} onChange={(e) => setFilterCol(Number(e.target.value))}
-                aria-label="Columna a filtrar"
-                className="h-9 max-w-[40%] min-w-0 px-2 rounded-lg border border-gray-200 bg-white text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/30">
-                <option value={-1}>Todas las columnas</option>
-                {filterColumns.map((c) => <option key={c.index} value={c.index}>{c.label}</option>)}
-              </select>
-              <div className="flex-1 min-w-0">
-                <SearchField value={filterText} onChange={setFilterText}
-                  placeholder={filterCol >= 0 ? `Filtrar por ${filterColumns.find((c) => c.index === filterCol)?.label ?? 'columna'}` : 'Filtrar en cualquier columna'}
-                  aria-label="Filtrar resultados" clearLabel="Quitar filtro"
-                  // Un SCAN aquí hace una búsqueda nueva (no se escribe en el filtro).
-                  data-scan-capture=""
-                  autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
-                  boxClassName="!h-9 !rounded-lg !border-gray-200 !bg-white" />
-              </div>
-            </div>
+            {/* Filtro rápido: texto en cualquier columna de la lista */}
+            <SearchField value={filterText} onChange={setFilterText}
+              placeholder="Filtrar en cualquier columna"
+              aria-label="Filtrar resultados" clearLabel="Quitar filtro"
+              // Un SCAN aquí hace una búsqueda nueva (no se escribe en el filtro).
+              data-scan-capture=""
+              autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+              boxClassName="!h-9 !rounded-lg !border-gray-200 !bg-white" />
+            {tableNote && <p className="text-[11px] text-amber-700">{tableNote}</p>}
             <div className="flex items-center justify-between gap-2">
               <p className="text-[11px] font-semibold text-gray-500 uppercase">
-                {filtering ? `${visible.length} de ${results.length}` : results.length}
-                {total > results.length ? ` (de ${total} en la tabla)` : ''} coincidencias
+                {tableMode
+                  ? `${visible.length} fila(s) cumplen los filtros`
+                  : <>
+                    {filtering ? `${visible.length} de ${results.length}` : results.length}
+                    {total > results.length ? ` (de ${total} en la tabla)` : ''} coincidencias
+                  </>}
                 {' · '}{checked.size > 0 ? `${checked.size} seleccionada(s)` : 'toca ☐ para marcar varias'}
               </p>
-              {visible.length > 0 && (
+              {shown.length > 0 && (
                 <button type="button" onClick={toggleAllChecked}
                   className="text-[11px] font-semibold text-emerald-700 underline flex-shrink-0">
-                  {allChecked ? 'Ninguna' : filtering ? 'Seleccionar filtradas' : 'Seleccionar todas'}
+                  {allChecked ? 'Ninguna' : visible.length > shown.length ? `Seleccionar ${shown.length}` : filtering || tableMode ? 'Seleccionar filtradas' : 'Seleccionar todas'}
                 </button>
               )}
             </div>
-            {visible.length === 0 && (
-              <p className="text-xs text-gray-500 p-3 rounded-lg bg-gray-50">
-                Ninguna coincidencia tiene “{filterText.trim()}”{filterCol >= 0 ? ' en esa columna' : ''}.
+            {visible.length > shown.length && (
+              <p className="text-[11px] text-gray-500">
+                Se muestran las primeras {shown.length} de {visible.length}. Agrega otro filtro para ver menos filas.
               </p>
             )}
-            {visible.map((it) => {
+            {visible.length === 0 && (
+              <p className="text-xs text-gray-500 p-3 rounded-lg bg-gray-50">
+                Ninguna coincidencia cumple los filtros{filterText.trim() ? ` (“${filterText.trim()}”)` : ''}.
+              </p>
+            )}
+            {shown.map((it) => {
               // Varias filas con el mismo código (p. ej. la misma orden): "2 de 3".
-              const same = results.filter((x) => normCode(x.code) === normCode(it.code))
-              const pos = same.length > 1 && it.code ? same.indexOf(it) + 1 : 0
+              const sp = samePos.get(it)
+              const pos = sp?.pos ?? 0
+              const same = { length: sp?.of ?? 0 }
               const isChecked = checked.has(it.rowIndex)
               const lleva = markedQty(it)
               const addQ = addQtyOf(it.rowIndex)

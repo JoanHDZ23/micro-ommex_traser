@@ -1,6 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { filterRows, filterableColumns, foldText } from './result-filter'
+import { activeColumnFilters, filterRows, filterableColumns, foldText, matchColumnFilters } from './result-filter'
+
+test('filtros por columna: AND entre columnas, sin tildes ni mayúsculas', () => {
+  const table = rows.map((r) => r.row)
+  assert.deepEqual(matchColumnFilters(table, {}), [0, 1, 2], 'sin filtros: todas')
+  assert.deepEqual(matchColumnFilters(table, { 3: 'szm586' }), [0, 2])
+  assert.deepEqual(matchColumnFilters(table, { 3: 'SZM586', 1: 'silla' }), [0])
+  assert.deepEqual(matchColumnFilters(table, { 2: 'bogota' }), [2])
+  assert.deepEqual(matchColumnFilters(table, { 2: 'santa marta' }), [1], 'varias palabras en la misma columna')
+  assert.deepEqual(matchColumnFilters(table, { 3: 'qsv', 2: 'cartagena' }), [])
+  assert.deepEqual(matchColumnFilters(table, { 1: '   ' }), [0, 1, 2], 'filtro vacío no cuenta')
+  assert.deepEqual(activeColumnFilters({ 0: ' ', 2: 'Bogotá' }), [{ col: 2, words: ['bogota'] }])
+})
 
 const rows = [
   { rowIndex: 0, row: ['PDVT000294432', 'SILLA AUXILIAR', 'CARTAGENA', 'SZM586'] },
