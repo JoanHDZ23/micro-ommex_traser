@@ -289,9 +289,12 @@ export function searchOfflineSheet(params: {
   codeColumn?: number
   descColumn?: number
   limit?: number
+  /** Buscar SOLO en esta columna (índice); sin valor o -1 = código, descripción y resto. */
+  column?: number
 }): SheetSearchResult | null {
   const sheet = getOfflineSheetData(params.companyId, params.sheetId)
   if (!sheet) return null
+  const onlyCol = typeof params.column === 'number' && params.column >= 0 ? params.column : -1
 
   const q = normalize(params.q)
   const codeColumn = params.codeColumn ?? 0
@@ -316,7 +319,11 @@ export function searchOfflineSheet(params: {
     const desc = descColumn >= 0 ? normalize(row[descColumn] ?? '') : ''
     let score = 0
 
-    if (code === q) score = 1000
+    if (onlyCol >= 0) {
+      // Búsqueda en una columna elegida: solo cuenta esa celda.
+      const v = normalize(row[onlyCol] ?? '')
+      score = v === q ? 1000 : v.startsWith(q) ? 700 : v.includes(q) ? 500 : 0
+    } else if (code === q) score = 1000
     else if (code.startsWith(q)) score = 700
     else if (code.includes(q)) score = 500
     else if (desc.startsWith(q)) score = 350

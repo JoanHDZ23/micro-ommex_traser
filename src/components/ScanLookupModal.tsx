@@ -191,6 +191,35 @@ export function ScanLookupModal() {
     else next.add(rowIndex)
     return next
   })
+  // ── "Buscar en": columna donde se busca (escaneo o texto) ────────────────
+  // Se recuerda por tabla en este equipo. -1 = todas las columnas.
+  const searchColKey = db?.primarySheetId ? `ommex_scan_search_col:${companyId}:${db.primarySheetId}` : ''
+  const [searchCol, setSearchColState] = useState(-1)
+  const searchColRef = useRef(-1)
+  useEffect(() => {
+    if (!searchColKey) return
+    let v = -1
+    try { const n = Number(localStorage.getItem(searchColKey)); if (Number.isInteger(n) && n >= 0) v = n } catch { /* sin storage */ }
+    searchColRef.current = v
+    setSearchColState(v)
+  }, [searchColKey])
+  const setSearchCol = (v: number) => {
+    searchColRef.current = v
+    setSearchColState(v)
+    try {
+      if (searchColKey) { if (v >= 0) localStorage.setItem(searchColKey, String(v)); else localStorage.removeItem(searchColKey) }
+    } catch { /* sin storage */ }
+    // Hay una búsqueda hecha: se repite en la nueva columna.
+    if (code) void runLookup(code)
+  }
+  // Columnas de la tabla: de la copia en el equipo o de la última búsqueda.
+  const searchColumns = useMemo(() => {
+    const offline = open && db?.primarySheetId ? getOfflineSheetData(companyId, db.primarySheetId) : null
+    const hs = offline?.headers?.length ? offline.headers : headers
+    return hs.map((h, i) => ({ index: i, label: String(h ?? '').trim() || `Columna ${i + 1}` }))
+  }, [open, db, companyId, headers])
+  const searchColLabel = searchColumns.find((c) => c.index === searchCol)?.label
+
   // ── Filtro de la lista: texto en cualquier columna (o en una elegida) ────
   const [filterCol, setFilterCol] = useState(-1)
   const [filterText, setFilterText] = useState('')
@@ -302,21 +331,34 @@ export function ScanLookupModal() {
     setStatus('loading')
     try {
       const sheetId = cfg.primarySheetId
-      const search = (text: string) => searchInSheet({
-        sheetId, companyId, q: text,
-        // 100 = máximo del servidor: así el filtro tiene de dónde elegir.
-        codeColumn: cfg.codeColumn, descColumn: cfg.descColumn, limit: 100,
-      })
+      // Columna elegida en "Buscar en" (-1 = todas: código, descripción y resto).
+      const col = searchColRef.current
+      // Valor con el que se compara "coincidencia exacta": la celda de esa columna o el código.
+      const keyOf = (it: SheetSearchItem) => (col >= 0 ? String(it.row?.[col] ?? '') : it.code)
+      const search = async (text: string) => {
+        const res = await searchInSheet({
+          sheetId, companyId, q: text,
+          // 100 = máximo del servidor: así el filtro tiene de dónde elegir.
+          codeColumn: cfg.codeColumn, descColumn: cfg.descColumn, limit: 100,
+          ...(col >= 0 ? { column: col } : {}),
+        })
+        if (col < 0) return res
+        // Respaldo: un servidor sin el filtro por columna busca en todas; se
+        // dejan solo las filas que lo tienen en la columna elegida.
+        const needle = text.trim().toLowerCase()
+        const only = res.results.filter((it) => String(it.row?.[col] ?? '').toLowerCase().includes(needle))
+        return only.length === res.results.length ? res : { ...res, results: only, total: only.length }
+      }
       let r = await search(q)
       if (seq !== searchSeq.current) return // llegó otra lectura mientras tanto
       // Lectura sin coincidencia EXACTA: algunos lectores agregan el carácter de
       // control de Code 39 al final ("PDVT000288673R" → "PDVT000288673RX").
       // Se reintenta sin él y solo se acepta si ese código existe tal cual.
       const shorter = fromScan ? withoutCheckChar(q) : null
-      if (shorter && !r.results.some((it) => normCode(it.code) === normCode(q))) {
+      if (shorter && !r.results.some((it) => normCode(keyOf(it)) === normCode(q))) {
         const r2 = await search(shorter).catch(() => null)
         if (seq !== searchSeq.current) return
-        const exact2 = r2?.results.filter((it) => normCode(it.code) === normCode(shorter)) ?? []
+        const exact2 = r2?.results.filter((it) => normCode(keyOf(it)) === normCode(shorter)) ?? []
         if (r2 && exact2.length > 0) { r = { ...r2, results: exact2 }; q = shorter; setCode(q); setManual(q) }
       }
       const table = getOfflineSheetData(companyId, cfg.primarySheetId)
@@ -328,12 +370,13 @@ export function ScanLookupModal() {
       // No está en la DATA → se registra en "Códigos no encontrados" (una vez por sesión).
       if (r.results.length === 0) {
         playScanSound('notfound')
-        reportMissing(companyId, q, cfg.primarySheetId, getActiveScope(companyId).id)
+        // Buscando en una columna concreta (p. ej. Ciudad) no es un código faltante.
+        if (col < 0) reportMissing(companyId, q, cfg.primarySheetId, getActiveScope(companyId).id)
         return
       }
-      // Coincidencia EXACTA de código → se muestra directamente (no se marca).
-      // Si el código está en VARIAS filas, se pide elegir cuál (no se adivina).
-      const exact = r.results.filter((it) => normCode(it.code) === normCode(q))
+      // Coincidencia EXACTA (código, o celda de la columna elegida) → se muestra
+      // directamente (no se marca). Si está en VARIAS filas, se pide elegir cuál.
+      const exact = r.results.filter((it) => normCode(keyOf(it)) === normCode(q))
       const only = exact.length === 1 ? exact[0] : exact.length === 0 && r.results.length === 1 ? r.results[0] : undefined
       if (only) { pick(only); playScanSound('found') } else {
         if (exact.length > 1) { setResults(exact); setTotal(exact.length) }
@@ -679,6 +722,32 @@ export function ScanLookupModal() {
           </button>
         </form>
 
+        {/* Buscar en: todas las columnas o una concreta (escaneo y texto) */}
+        <div className="flex items-center gap-2">
+          <label htmlFor="scan-search-col" className="text-[11px] font-semibold uppercase text-gray-500 flex-shrink-0">Buscar en</label>
+          <select id="scan-search-col" value={searchCol}
+            onChange={(e) => {
+              setSearchCol(Number(e.target.value))
+              // Con el selector enfocado el lector no escribe: el foco vuelve al campo.
+              const el = e.currentTarget
+              requestAnimationFrame(() => { try { el.blur() } catch { /* noop */ } })
+            }}
+            className={`flex-1 min-w-0 h-9 px-2 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/30 ${searchCol >= 0 ? 'border-emerald-400 bg-emerald-50 text-emerald-800 font-semibold' : 'border-gray-200 bg-white text-gray-700'}`}>
+            <option value={-1}>Todas las columnas</option>
+            {searchColumns.map((c) => <option key={c.index} value={c.index}>{c.label}</option>)}
+            {searchCol >= 0 && !searchColLabel && <option value={searchCol}>{`Columna ${searchCol + 1}`}</option>}
+          </select>
+          {searchCol >= 0 && (
+            <button type="button" onClick={() => setSearchCol(-1)}
+              className="text-[11px] font-semibold text-gray-500 underline flex-shrink-0">
+              Quitar
+            </button>
+          )}
+        </div>
+        {searchColumns.length === 0 && (
+          <p className="text-[10px] text-gray-400 -mt-1">Las columnas aparecen después de la primera búsqueda (o al tener la copia de la tabla en el equipo).</p>
+        )}
+
         {/* Feedback inmediato del gatillo SCAN */}
         {pda.phase !== 'idle' && (
           <p role="status" className="flex items-center gap-1.5 text-xs font-semibold text-amber-700">
@@ -803,7 +872,11 @@ export function ScanLookupModal() {
         {status === 'done' && results.length === 0 && (
           <div className="flex items-center gap-2 p-3 rounded-lg bg-red-50 text-red-700 text-xs">
             <Package className="w-4 h-4 flex-shrink-0" />
-            <span>No se encontró “{code}”. Quedó registrado como código no encontrado.</span>
+            <span>
+              {searchCol >= 0
+                ? `No se encontró “${code}” en la columna ${searchColLabel ?? searchCol + 1}.`
+                : `No se encontró “${code}”. Quedó registrado como código no encontrado.`}
+            </span>
           </div>
         )}
 

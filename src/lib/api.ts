@@ -799,6 +799,8 @@ export async function searchInSheet(params: {
   codeColumn?: number
   descColumn?: number
   limit?: number
+  /** Buscar SOLO en esta columna (índice). Sin valor = código, descripción y resto. */
+  column?: number
 }): Promise<SheetSearchResult> {
   const qs = new URLSearchParams()
   qs.set('companyId', params.companyId)
@@ -806,6 +808,7 @@ export async function searchInSheet(params: {
   qs.set('codeColumn', String(params.codeColumn ?? 0))
   if (typeof params.descColumn === 'number' && params.descColumn >= 0) qs.set('descColumn', String(params.descColumn))
   if (params.limit) qs.set('limit', String(params.limit))
+  if (typeof params.column === 'number' && params.column >= 0) qs.set('column', String(params.column))
   try {
     const result = await apiRequest<SheetSearchResult>(`/sheets/${encodeURIComponent(params.sheetId)}/search?${qs.toString()}`)
     void warmSheetCache(params.sheetId, params.companyId)
