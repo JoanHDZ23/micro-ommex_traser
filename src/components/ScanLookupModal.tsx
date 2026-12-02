@@ -27,7 +27,7 @@ import { getCompanyId } from '../lib/context'
 import { countStatus, effectiveQtyMode, getDbSettings, getSheetColumns, parseExpectedQty, type CountStatus } from '../lib/db-settings'
 import { SCAN_PRIORITY, topScanPriority, useHardwareScanner } from '../lib/hardware-scanner'
 import { type TriggerKeyboardMode } from '../lib/pda-scanner'
-import { isScanTrigger as isTriggerKey } from '../lib/trigger-keys'
+import { isScanTrigger as isTriggerKey, isTriggerLearning, noteLearnScan } from '../lib/trigger-keys'
 import { ScanSetupHelp } from './ScanSetupHelp'
 import { adjustReceivedDetailed, getActiveScope, migrateSheetMarks, receivedKey, undoReceived, useActiveScope, useReceivedMap } from '../lib/received-store'
 import { notifyToast } from '../lib/background-send'
@@ -480,6 +480,8 @@ export function ScanLookupModal() {
   const handleScan = (scanned: string) => {
     const clean = normalizeScannedCode(scanned) || scanned.trim()
     if (!clean) return
+    // Aprendiendo el botón SCAN: la lectura no se busca (cerraría esa pantalla).
+    if (isTriggerLearning()) { noteLearnScan(clean); return }
     if (open && selected && isSameScan(selected.code, clean)) {
       changeQty(qty + 1) // mismo producto: una unidad más
       playScanSound('found')
@@ -503,6 +505,8 @@ export function ScanLookupModal() {
     keyboardOnTrigger: () => sinkEnabled(getSinkMode()) && shouldOpenKeyboardOnTrigger(),
     onCode: (c, source) => {
       // Búsqueda escrita a mano (Buscar/Enter): se busca tal cual.
+      // Aprendiendo el botón: la lectura (también con Enter en el campo) solo se avisa.
+      if (isTriggerLearning()) { noteLearnScan(c); return }
       if (source === 'manual') { void runLookup(c); return }
       handleScan(c)
     },

@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createAutoLearner, forgetTriggers, getLearnedTriggers, isLearnableKey, isScanTrigger, learnTrigger, triggerSignature } from './trigger-keys'
+import {
+  createAutoLearner, forgetTriggers, getLearnedTriggers, isLearnableKey, isScanTrigger, isTriggerLearning, isUnnamedKey, learnTrigger,
+  noteLearnScan, onLearnScan, setTriggerLearning, triggerSignature,
+} from './trigger-keys'
 
 // localStorage mínimo para node (el módulo lo lee recién al usarlo).
 const mem = new Map<string, string>()
@@ -40,6 +43,34 @@ test('aprender a mano: el gatillo de otro modelo queda reconocido', () => {
   assert.equal(learnTrigger({ key: 'a', keyCode: 65 }), null, 'una letra no se guarda')
   forgetTriggers()
   assert.equal(isScanTrigger(urovo), false)
+})
+
+test('botón "sin nombre" (Unidentified, keyCode 0): solo se guarda a mano', () => {
+  forgetTriggers()
+  const unnamed = { key: 'Unidentified', keyCode: 0, code: '' }
+  const ime = { key: 'Unidentified', keyCode: 229, code: '' }
+  assert.equal(isUnnamedKey(unnamed), true)
+  assert.equal(isUnnamedKey(ime), false, 'el teclado en pantalla usa 229')
+  assert.equal(learnTrigger(unnamed), null, 'sin permiso explícito no se guarda')
+  assert.equal(isScanTrigger(unnamed), false)
+  assert.equal(learnTrigger(unnamed, { allowUnnamed: true }), 'u0')
+  assert.equal(isScanTrigger(unnamed), true)
+  assert.equal(isScanTrigger(ime), false, 'escribir con el teclado no abre el lector')
+  assert.equal(isScanTrigger({ key: 'a', keyCode: 65 }), false)
+  forgetTriggers()
+})
+
+test('modo aprender: las lecturas se avisan en vez de buscarse', () => {
+  const got: string[] = []
+  const off = onLearnScan((c) => got.push(c))
+  setTriggerLearning(true)
+  assert.equal(isTriggerLearning(), true)
+  noteLearnScan('PDVT000294432')
+  setTriggerLearning(false)
+  off()
+  noteLearnScan('otro')
+  assert.deepEqual(got, ['PDVT000294432'])
+  assert.equal(isTriggerLearning(), false)
 })
 
 test('aprender solo: tecla especial justo antes de la lectura', () => {

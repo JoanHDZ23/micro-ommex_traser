@@ -63,14 +63,49 @@ function save(list: string[]): void {
   listeners.forEach((l) => { try { l() } catch { /* noop */ } })
 }
 
-/** Guarda una tecla como gatillo. Devuelve su firma (o null si no sirve). */
-export function learnTrigger(e: KeyLike): string | null {
-  if (!isLearnableKey(e)) return null
-  const sig = triggerSignature(e)
+/**
+ * Firma de una tecla "sin nombre": muchas PDAs (Android + Chrome) mandan el
+ * botón SCAN como key "Unidentified", keyCode 0 y sin `code`, porque Chrome no
+ * conoce ese botón. El teclado en pantalla NO usa keyCode 0 (usa 229), así que
+ * sirve como firma, pero solo se guarda cuando la persona la enseña a mano.
+ */
+const UNNAMED = 'u0'
+export function isUnnamedKey(e: KeyLike): boolean {
+  const kc = e.keyCode || e.which || 0
+  return kc === 0 && !e.code && (!e.key || e.key === 'Unidentified')
+}
+
+/**
+ * Guarda una tecla como gatillo. Devuelve su firma (o null si no sirve).
+ * `allowUnnamed`: aceptar el botón sin nombre (solo en el aprendizaje a mano).
+ */
+export function learnTrigger(e: KeyLike, opts: { allowUnnamed?: boolean } = {}): string | null {
+  let sig: string | null = null
+  if (isLearnableKey(e)) sig = triggerSignature(e)
+  else if (opts.allowUnnamed && isUnnamedKey(e)) sig = UNNAMED
   if (!sig) return null
   const list = getLearnedTriggers()
   if (!list.includes(sig)) save([sig, ...list])
   return sig
+}
+
+// ── Modo "aprender" (la pantalla de aprendizaje está abierta) ──────────────
+/**
+ * Mientras se aprende el botón, las lecturas NO se buscan: se avisan aquí.
+ * Antes una lectura abría los resultados, la pantalla de aprendizaje se
+ * cerraba y el botón nunca se guardaba.
+ */
+let learning = false
+const learnScanListeners = new Set<(code: string) => void>()
+export function setTriggerLearning(on: boolean): void { learning = on }
+export function isTriggerLearning(): boolean { return learning }
+export function onLearnScan(cb: (code: string) => void): () => void {
+  learnScanListeners.add(cb)
+  return () => { learnScanListeners.delete(cb) }
+}
+/** El lector leyó un código durante el aprendizaje. */
+export function noteLearnScan(code: string): void {
+  learnScanListeners.forEach((l) => { try { l(code) } catch { /* noop */ } })
 }
 
 export function forgetTriggers(): void { save([]) }
@@ -81,6 +116,7 @@ export function subscribeTriggers(cb: () => void): () => void {
 
 /** Nombre legible de una firma guardada (para mostrarla). */
 export function describeTrigger(sig: string): string {
+  if (sig === UNNAMED) return 'botón sin nombre'
   if (sig.startsWith('k')) return `tecla ${sig.slice(1)}`
   if (sig.startsWith('c')) return sig.slice(1)
   return sig.slice(1)
@@ -89,6 +125,7 @@ export function describeTrigger(sig: string): string {
 /** ¿Es el gatillo SCAN? Lista conocida (Chainway y similares) o aprendida en este equipo. */
 export function isScanTrigger(e: KeyLike, learned: string[] = getLearnedTriggers()): boolean {
   if (isTriggerKey(e)) return true
+  if (learned.includes(UNNAMED) && isUnnamedKey(e)) return true
   const sig = triggerSignature(e)
   return sig !== null && learned.includes(sig)
 }
