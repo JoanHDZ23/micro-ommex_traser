@@ -1288,39 +1288,8 @@ export function ScanLookupModal() {
               </details>
             )}
 
-            {selected.code ? (
-              <div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <label className="text-[11px] font-semibold text-gray-500 uppercase">{pieces ? 'Piezas a sumar' : 'Cantidad a sumar'}</label>
-                  <span className="text-[11px] text-gray-600">
-                    Lleva <b className={currentQty > 0 ? 'text-emerald-700' : 'text-gray-800'}>{currentQty}</b>
-                    {' → '}quedará <b className="text-emerald-700">{currentQty + qty}</b>
-                  </span>
-                </div>
-                <div className="mt-1 flex items-center gap-2">
-                  <button type="button" onClick={() => changeQty(qty - 1)} aria-label="Restar una unidad"
-                    className="w-11 h-11 rounded-xl border border-gray-200 flex items-center justify-center active:scale-95">
-                    <Minus className="w-5 h-5" />
-                  </button>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    value={qty}
-                    // Una lectura del escáner aquí se toma como código, no como número.
-                    data-scan-capture=""
-                    onChange={(e) => changeQty(Number(e.target.value))}
-                    className="flex-1 h-11 text-center text-lg font-bold rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-                    aria-label="Cantidad"
-                  />
-                  <button type="button" onClick={() => changeQty(qty + 1)} aria-label="Sumar una unidad"
-                    className="w-11 h-11 rounded-xl border border-gray-200 flex items-center justify-center active:scale-95">
-                    <Plus className="w-5 h-5" />
-                  </button>
-                </div>
-                <p className="text-[10px] text-gray-400 mt-1">Se suma a lo que ya lleva (no lo reemplaza). Escanear de nuevo el mismo código suma 1.</p>
-              </div>
-            ) : (
+            {/* La cantidad se cambia con − / + junto al botón verde (abajo). */}
+            {!selected.code && (
               <p className="text-xs text-red-600">Esta fila no tiene código: no se puede marcar ni traer a un registro.</p>
             )}
           </div>
