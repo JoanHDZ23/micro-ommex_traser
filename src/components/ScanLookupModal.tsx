@@ -195,27 +195,16 @@ export function ScanLookupModal() {
     else next.add(rowIndex)
     return next
   })
-  // ── "Buscar en": columna donde se busca (escaneo o texto) ────────────────
-  // Se recuerda por tabla en este equipo. -1 = todas las columnas.
-  const searchColKey = db?.primarySheetId ? `ommex_scan_search_col:${companyId}:${db.primarySheetId}` : ''
-  const [searchCol, setSearchColState] = useState(-1)
-  const searchColRef = useRef(-1)
+  // La búsqueda (escaneo o texto) es siempre en TODAS las columnas; para
+  // acotar están los "Filtros por columna". Se quitó el selector "Buscar en":
+  // se borra la columna que un equipo tuviera guardada para que no siga
+  // buscando solo en ella sin que se vea.
+  const searchCol: number = -1
+  const searchColRef = useRef<number>(-1)
   useEffect(() => {
-    if (!searchColKey) return
-    let v = -1
-    try { const n = Number(localStorage.getItem(searchColKey)); if (Number.isInteger(n) && n >= 0) v = n } catch { /* sin storage */ }
-    searchColRef.current = v
-    setSearchColState(v)
-  }, [searchColKey])
-  const setSearchCol = (v: number) => {
-    searchColRef.current = v
-    setSearchColState(v)
-    try {
-      if (searchColKey) { if (v >= 0) localStorage.setItem(searchColKey, String(v)); else localStorage.removeItem(searchColKey) }
-    } catch { /* sin storage */ }
-    // Hay una búsqueda hecha: se repite en la nueva columna.
-    if (code) void runLookup(code)
-  }
+    if (!db?.primarySheetId) return
+    try { localStorage.removeItem(`ommex_scan_search_col:${companyId}:${db.primarySheetId}`) } catch { /* sin storage */ }
+  }, [companyId, db?.primarySheetId])
   // Columnas de la tabla: de la copia en el equipo o de la última búsqueda.
   const searchColumns = useMemo(() => {
     const offline = open && db?.primarySheetId ? getOfflineSheetData(companyId, db.primarySheetId) : null
@@ -828,27 +817,7 @@ export function ScanLookupModal() {
           </button>
         </form>
 
-        {/* Buscar en: todas las columnas o una concreta (escaneo y texto) */}
-        <div className="flex items-center gap-2">
-          <label htmlFor="scan-search-col" className="text-[11px] font-semibold uppercase text-gray-500 flex-shrink-0">Buscar en</label>
-          <select id="scan-search-col" value={searchCol}
-            onChange={(e) => {
-              setSearchCol(Number(e.target.value))
-              // Con el selector enfocado el lector no escribe: el foco vuelve al campo.
-              const el = e.currentTarget
-              requestAnimationFrame(() => { try { el.blur() } catch { /* noop */ } })
-            }}
-            className={`flex-1 min-w-0 h-9 px-2 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/30 ${searchCol >= 0 ? 'border-emerald-400 bg-emerald-50 text-emerald-800 font-semibold' : 'border-gray-200 bg-white text-gray-700'}`}>
-            <option value={-1}>Todas las columnas</option>
-            {searchColumns.map((c) => <option key={c.index} value={c.index}>{c.label}</option>)}
-            {searchCol >= 0 && !searchColLabel && <option value={searchCol}>{`Columna ${searchCol + 1}`}</option>}
-          </select>
-          {searchCol >= 0 && (
-            <button type="button" onClick={() => setSearchCol(-1)}
-              className="text-[11px] font-semibold text-gray-500 underline flex-shrink-0">
-              Quitar
-            </button>
-          )}
+        <div className="flex items-center justify-end gap-2">
           {/* Filtros por columna (estilo Excel) */}
           <button type="button" onClick={() => setShowColFilters((v) => !v)}
             aria-expanded={showColFilters} aria-controls="scan-col-filters"
@@ -930,10 +899,6 @@ export function ScanLookupModal() {
             <Loader2 className="w-4 h-4 animate-spin" /> Cargando la tabla para filtrar…
           </div>
         )}
-        {searchColumns.length === 0 && (
-          <p className="text-[10px] text-gray-400 -mt-1">Las columnas aparecen después de la primera búsqueda (o al tener la copia de la tabla en el equipo).</p>
-        )}
-
         {/* Feedback inmediato del gatillo SCAN */}
         {pda.phase !== 'idle' && (
           <p role="status" className="flex items-center gap-1.5 text-xs font-semibold text-amber-700">
