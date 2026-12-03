@@ -5,7 +5,10 @@
 import { apiRequest } from './api'
 import { runSendInBackground, sendMany } from './background-send'
 
-type OperationSendResult = { message?: string; partial?: boolean; sent?: number; failedParts?: number }
+type OperationSendResult = {
+  message?: string; partial?: boolean; sent?: number; failedParts?: number
+  photosSent?: number; photosTotal?: number; shortfalls?: Array<{ label: string; missing: number }>
+}
 
 /**
  * Envía el registro por WhatsApp. `tos` vacío = chat por defecto del backend.
@@ -18,20 +21,30 @@ export function sendOperationWhatsAppInBackground(trackingCode: string, tos: str
     label: `Registro ${trackingCode}`,
     key: `wa:op:${trackingCode}:${targets.join(',')}`,
     chats: targets,
-    run: () => sendMany(
-      targets,
-      async (to) => {
-        const r = await apiRequest<OperationSendResult>('/whatsapp-web/send-operation', {
-          method: 'POST',
-          body: { trackingCode, ...(to ? { to } : {}), ...(headerFields ? { headerFields } : {}) },
-        })
-        return { partial: Boolean(r?.partial) }
-      },
-      (ok, total, partial) => {
-        const base = total === 1 && targets[0] === null ? 'Enviado al chat configurado' : `${ok} de ${total} chat(s)`
-        return partial > 0 ? `${base} (contenido parcial en ${partial})` : base
-      },
-    ),
+    run: () => {
+      // Resumen de fotos del último envío (para la notificación).
+      let photos = ''
+      let missing = ''
+      return sendMany(
+        targets,
+        async (to) => {
+          const r = await apiRequest<OperationSendResult>('/whatsapp-web/send-operation', {
+            method: 'POST',
+            body: { trackingCode, ...(to ? { to } : {}), ...(headerFields ? { headerFields } : {}) },
+          })
+          if (typeof r?.photosTotal === 'number') photos = `${r.photosSent ?? 0} de ${r.photosTotal} foto(s)`
+          const lack = (r?.shortfalls ?? []).filter((s) => s.missing > 0)
+          if (lack.length) missing = `Faltaron: ${lack.map((s) => `${s.label} (${s.missing})`).join(', ')}. Reenvía ese producto.`
+          return { partial: Boolean(r?.partial) }
+        },
+        (ok, total, partial) => {
+          const base = total === 1 && targets[0] === null ? 'Enviado al chat configurado' : `${ok} de ${total} chat(s)`
+          const withPhotos = photos ? `${base} · ${photos}` : base
+          return partial > 0 ? `${withPhotos}${missing ? ` · ${missing}` : ' (contenido parcial)'}` : withPhotos
+        },
+        { parallel: true },
+      )
+    },
   })
 }
 

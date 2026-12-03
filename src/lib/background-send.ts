@@ -257,10 +257,11 @@ export async function sendMany<T>(
   items: T[],
   send: (item: T) => Promise<{ partial?: boolean } | void>,
   describe: (ok: number, total: number, partial: number) => string,
+  opts: { parallel?: boolean } = {},
 ): Promise<SendOutcome> {
   let ok = 0, fail = 0, partial = 0
   let lastErr = ''
-  for (const it of items) {
+  const one = async (it: T) => {
     try {
       const r = await send(it)
       ok++
@@ -270,6 +271,9 @@ export async function sendMany<T>(
       lastErr = e instanceof Error ? e.message : 'Error al enviar'
     }
   }
+  // En paralelo (chats distintos): el servidor ya ordena los envíos por chat.
+  if (opts.parallel) await Promise.all(items.map(one))
+  else for (const it of items) await one(it)
   const total = items.length
   if (ok === 0) return { status: 'error', message: lastErr || 'No se pudo enviar.' }
   if (fail > 0 || partial > 0) {
