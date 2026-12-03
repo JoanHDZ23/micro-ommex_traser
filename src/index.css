@@ -59,6 +59,36 @@
   --color-purple-100: #f3e8ff;
   --color-purple-600: #9333ea;
   --color-purple-700: #7e22ce;
+
+  /* Slate/indigo/rose/teal/sky también en HEX: sin esto, las vistas que los
+     usan salían sin color (transparente) en WebViews antiguos de las PDA. */
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #f1f5f9;
+  --color-slate-200: #e2e8f0;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-600: #475569;
+  --color-slate-700: #334155;
+  --color-slate-800: #1e293b;
+  --color-slate-900: #0f172a;
+
+  --color-indigo-50: #eef2ff;
+  --color-indigo-400: #818cf8;
+  --color-indigo-500: #6366f1;
+  --color-indigo-600: #4f46e5;
+  --color-indigo-700: #4338ca;
+
+  --color-rose-50: #fff1f2;
+  --color-rose-500: #f43f5e;
+  --color-rose-600: #e11d48;
+
+  --color-teal-500: #14b8a6;
+  --color-teal-600: #0d9488;
+
+  --color-sky-50: #f0f9ff;
+  --color-sky-500: #0ea5e9;
+  --color-sky-600: #0284c7;
 }
 
 :root {
@@ -94,14 +124,15 @@
   --hero-icon-bg: rgba(37, 99, 235, 0.12);
   --hero-icon-text: #1d4ed8;
   --hero-accent-ring: rgba(37, 99, 235, 0.18);
-  /* Chat estilo WhatsApp (modo claro) */
-  --chat-bg: #efeae2;              /* beige clásico del fondo de chat */
-  --chat-bubble-out: #d9fdd3;      /* burbuja del emisor (verde claro) */
-  --chat-bubble-out-border: #c5f0bd;
-  --chat-bubble-in: #ffffff;       /* burbuja del receptor (blanca) */
-  --chat-bubble-in-border: #ece5dd;
-  --chat-text: #111b21;            /* texto dentro de las burbujas */
-  --chat-meta: #667781;            /* hora/estado */
+  /* Registro tipo chat (modo claro): tarjetas blancas sobre gris azulado
+     suave; las fotos resaltan y el verde queda solo para "Enviar". */
+  --chat-bg: #eef2f7;
+  --chat-bubble-out: #ffffff;
+  --chat-bubble-out-border: #e2e8f0;
+  --chat-bubble-in: #f8fafc;
+  --chat-bubble-in-border: #e2e8f0;
+  --chat-text: #0f172a;            /* texto dentro de las burbujas */
+  --chat-meta: #64748b;            /* hora/estado */
   --chat-tick: #53bdeb;            /* check de "enviado" */
 }
 
@@ -136,14 +167,14 @@
   --hero-icon-bg: rgba(255, 255, 255, 0.18);
   --hero-icon-text: #ffffff;
   --hero-accent-ring: rgba(255, 255, 255, 0.22);
-  /* Chat estilo WhatsApp (modo oscuro) */
-  --chat-bg: #0b141a;
-  --chat-bubble-out: #005c4b;      /* verde oscuro del emisor */
-  --chat-bubble-out-border: #0a7261;
-  --chat-bubble-in: #202c33;       /* burbuja del receptor (gris oscuro) */
-  --chat-bubble-in-border: #2a3942;
-  --chat-text: #e9edef;
-  --chat-meta: #8696a0;
+  /* Registro tipo chat (modo oscuro) */
+  --chat-bg: #0b1220;
+  --chat-bubble-out: #1e293b;
+  --chat-bubble-out-border: #334155;
+  --chat-bubble-in: #111827;
+  --chat-bubble-in-border: #1f2937;
+  --chat-text: #e2e8f0;
+  --chat-meta: #94a3b8;
   --chat-tick: #53bdeb;
 }
 
@@ -256,18 +287,51 @@ body,
    la textura característica sin cargar una imagen externa. */
 .chat-surface {
   background-color: var(--chat-bg);
-  background-image: radial-gradient(rgba(0, 0, 0, 0.035) 1px, transparent 1px);
+  background-image: radial-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px);
   background-size: 18px 18px;
 }
 :root[data-theme="dark"] .chat-surface {
   background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
 }
 
-/* Burbuja emisor (saliente): verde, con "cola" en la esquina superior derecha */
+/* Tarjeta del registro (fotos, álbumes, productos) */
 .chat-bubble-out {
   background-color: var(--chat-bubble-out);
   border: 1px solid var(--chat-bubble-out-border);
   color: var(--chat-text);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.04);
+}
+
+/* ── Detalle de operación ──────────────────────────────────────
+   Degradado con colores HEX y linear-gradient normal (los degradados de
+   Tailwind 4 usan "in oklab" y no se ven en WebViews antiguos). */
+.detail-hero {
+  background-color: var(--hero-via);
+  background-image: linear-gradient(135deg, var(--hero-from) 0%, var(--hero-via) 55%, var(--hero-to) 100%);
+  color: var(--hero-text);
+  border: 1px solid var(--hero-accent-ring);
+}
+.detail-hero__muted { color: var(--hero-text-2); }
+.detail-hero__chip {
+  background-color: var(--hero-chip-bg);
+  color: var(--hero-chip-text);
+}
+.detail-hero__back {
+  background-color: var(--hero-icon-bg);
+  color: var(--hero-icon-text);
+}
+.detail-hero__info {
+  background-color: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+}
+:root[data-theme="dark"] .detail-hero__info {
+  background-color: rgba(15, 23, 42, 0.35);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.detail-panel {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
 }
 /* Burbuja receptor (entrante): clara/gris, "cola" en la esquina superior izquierda */
 .chat-bubble-in {

@@ -2935,7 +2935,7 @@ export function WizardPage() {
                             {sel && <CheckCircle2 className="w-4 h-4 text-white" />}
                           </span>
                         )}
-                        <div className={`max-w-[85%] chat-bubble-out rounded-lg rounded-tr-none p-2 shadow-sm relative ${sel ? 'ring-2 ring-[var(--color-primary)]/40' : ''}`}>
+                        <div className={`max-w-[85%] chat-bubble-out rounded-2xl rounded-tr-md p-2 relative ${sel ? 'ring-2 ring-[var(--color-primary)]/40' : ''}`}>
                           {/* Audio: reproductor */}
                           {photo.mediaType === 'audio' ? (
                             <div className="flex items-center gap-2 mb-1.5">
@@ -3067,11 +3067,13 @@ export function WizardPage() {
                           {groupSel && <CheckCircle2 className="w-4 h-4 text-white" />}
                         </span>
                       )}
-                      <div className={`w-full max-w-[94%] chat-bubble-out rounded-2xl shadow-md shadow-slate-900/5 overflow-hidden transition-shadow ${groupSel ? 'ring-2 ring-[var(--color-primary)]/40' : ''}`}>
+                      <div className={`w-full max-w-[94%] chat-bubble-out rounded-2xl overflow-hidden transition-shadow ${groupSel ? 'ring-2 ring-[var(--color-primary)]/40' : ''}`}>
                         {/* Header de la tarjeta álbum */}
                         <div className="flex items-center justify-between px-3.5 pt-3 pb-2">
                           <div className="flex items-center gap-1.5">
-                            <span className="rounded-full bg-white/70 px-2.5 py-1 text-[10px] font-bold text-[var(--color-primary)] uppercase tracking-wide">🖼 {group.length} fotos</span>
+                            <span className="flex items-center gap-1 rounded-full bg-[var(--color-primary-bg)] px-2.5 py-1 text-[10px] font-bold text-[var(--color-primary)] uppercase tracking-wide">
+                              <ImageIcon className="w-3 h-3" /> {group.length} fotos
+                            </span>
                           </div>
                           <span className="text-[9px] text-gray-400">
                             {new Date(first.timestamp).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}
@@ -3127,7 +3129,7 @@ export function WizardPage() {
 
                         {/* Barra de acciones (oculta en modo selección) */}
                         {!selectMode && (
-                          <div className="flex items-center gap-1 px-2.5 pb-2.5 pt-1 border-t border-[var(--color-primary)]/10">
+                          <div className="flex items-center gap-1 px-2.5 pb-2.5 pt-2 border-t border-gray-100">
                             {!isCompleted && (
                               <button
                                 onClick={() => { setEditingPhotoIdx(group[0].idx); setEditComment(groupComment) }}
@@ -3224,7 +3226,7 @@ export function WizardPage() {
                       {prodSel && <CheckCircle2 className="w-4 h-4 text-white" />}
                     </span>
                   )}
-                  <div className={`w-[94%] sm:w-[88%] chat-bubble-out rounded-lg rounded-tr-none shadow-sm overflow-hidden relative min-w-0 ${prodSel ? 'ring-2 ring-[var(--color-primary)]/40' : ''} ${selectMode ? 'pointer-events-none' : ''}`}>
+                  <div className={`w-[94%] sm:w-[88%] chat-bubble-out rounded-2xl rounded-tr-md overflow-hidden relative min-w-0 ${prodSel ? 'ring-2 ring-[var(--color-primary)]/40' : ''} ${selectMode ? 'pointer-events-none' : ''}`}>
                     {/* Photo grid */}
                     {/* Fotos tomadas pendientes de subir (storage temporal → GitHub).
                         Si una foto agotó sus reintentos, se marca "sin enviar" con
