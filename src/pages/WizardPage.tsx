@@ -7,6 +7,8 @@ import { SheetsModal } from '../components/SheetsModal'
 import { DbProductSearch } from '../components/DbProductSearch'
 import { WhatsAppSync } from '../components/WhatsAppSync'
 import { WhatsAppSendButton } from '../components/WhatsAppSendButton'
+import { EMPTY_PENDING, WaContactsPicker, commitPending, pendingTo, useGroupNames, type PendingContact } from '../components/WaContactsPicker'
+import { chatLabel, formatPhone, isGroupJid } from '../lib/wa-contacts'
 import { AudioRecorder } from '../components/AudioRecorder'
 import { CatalogPicker } from '../components/CatalogPicker'
 import { ImageEditor } from '../components/ImageEditor'
@@ -539,7 +541,8 @@ export function WizardPage() {
   )
   const [destSelected, setDestSelected] = useState<Set<string>>(new Set())
   // Número escrito a mano para enviar a un chat distinto SIN guardarlo como destino.
-  const [destManual, setDestManual] = useState('')
+  const [destManual, setDestManual] = useState<PendingContact>(EMPTY_PENDING)
+  const destGroupNames = useGroupNames(getCompanyId() ?? '', destModal.open)
 
   /**
    * Resuelve a qué destino(s) enviar. Carga los destinos configurados:
@@ -561,7 +564,7 @@ export function WizardPage() {
       // y/o escribir un número distinto para enviar SIN guardarlo.
       // Preselecciona todos los guardados (si hay 1, queda marcado por defecto).
       setDestSelected(new Set(opts.map((d) => d.to)))
-      setDestManual('')
+      setDestManual(EMPTY_PENDING)
       return await new Promise<string[] | null>((resolve) => setDestModal({ open: true, options: opts, resolve }))
     } catch {
       return undefined
@@ -668,16 +671,16 @@ export function WizardPage() {
 
   const confirmDestinations = () => {
     const tos = new Set(destSelected)
-    // Añade el número escrito a mano (solo dígitos) sin guardarlo como destino fijo.
-    const manual = destManual.replace(/[^\d]/g, '').trim()
+    // Añade el contacto escrito sin pulsar "Agregar" (queda recordado en este equipo).
+    const manual = commitPending(getCompanyId() ?? '', destManual)
     if (manual) tos.add(manual)
     destModal.resolve?.([...tos])
-    setDestManual('')
+    setDestManual(EMPTY_PENDING)
     setDestModal({ open: false, options: [], resolve: null })
   }
   const cancelDestinations = () => {
     destModal.resolve?.(null)
-    setDestManual('')
+    setDestManual(EMPTY_PENDING)
     setDestModal({ open: false, options: [], resolve: null })
   }
   const toggleDest = (to: string) => {
@@ -4103,8 +4106,11 @@ export function WizardPage() {
             <div className="overflow-y-auto p-4 space-y-2">
               {destModal.options.length === 0 && (
                 <p className="text-[12px] text-gray-500 bg-gray-50 border border-gray-100 rounded-lg px-3 py-2">
-                  No hay chats guardados. Escribe un número abajo para enviar sin guardarlo.
+                  No hay chats guardados. Elige un contacto o escribe un número abajo.
                 </p>
+              )}
+              {destModal.options.length > 0 && (
+                <p className="text-[11px] font-semibold text-gray-500 uppercase">Grupos y chats guardados</p>
               )}
               {destModal.options.map((d) => {
                 const on = destSelected.has(d.to)
@@ -4118,36 +4124,22 @@ export function WizardPage() {
                       {on && <CheckCircle2 className="w-4 h-4 text-white" />}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-gray-800 truncate">{d.label}</p>
-                      <p className="text-[11px] text-gray-400 truncate">{d.to}</p>
+                      <p className="text-sm font-medium text-gray-800 truncate">{chatLabel(d, destGroupNames)}</p>
+                      <p className="text-[11px] text-gray-400 truncate">{isGroupJid(d.to) ? 'Grupo' : formatPhone(d.to)}</p>
                     </div>
                   </button>
                 )
               })}
 
-              {/* Enviar a OTRO número sin guardarlo como destino fijo */}
-              <div className="pt-2 mt-1 border-t border-gray-100">
-                <label className="text-[11px] font-semibold text-gray-500 uppercase flex items-center gap-1.5 mb-1.5">
-                  <Send className="w-3 h-3" /> Enviar a otro chat (sin guardar)
-                </label>
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  value={destManual}
-                  onChange={(e) => setDestManual(e.target.value.replace(/[^\d]/g, ''))}
-                  placeholder="Ej: 573001234567 (con indicativo)"
-                  className="w-full px-3 py-2.5 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#128c7e]/30"
-                />
-                <p className="text-[10px] text-gray-400 mt-1">
-                  Solo números, con código de país. Este chat no se guarda en la configuración.
-                </p>
-              </div>
+              {/* Contactos: personas por número o desde la agenda del teléfono */}
+              <WaContactsPicker companyId={getCompanyId() ?? ''} selected={destSelected} onSelectedChange={setDestSelected}
+                pending={destManual} onPendingChange={setDestManual} />
             </div>
             <div className="flex items-center gap-2 px-4 py-3 border-t border-gray-200">
               <button onClick={cancelDestinations} className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-medium text-gray-600">Cancelar</button>
               {(() => {
-                const manual = destManual.replace(/[^\d]/g, '')
-                const total = destSelected.size + (manual ? 1 : 0)
+                const manual = pendingTo(destManual)
+                const total = destSelected.size + (manual && !destSelected.has(manual) ? 1 : 0)
                 return (
                   <button onClick={confirmDestinations} disabled={total === 0}
                     className="flex-1 py-2.5 rounded-xl bg-[#128c7e] text-white font-semibold text-sm disabled:opacity-50 flex items-center justify-center gap-2">

@@ -4,6 +4,8 @@ import { apiRequest } from '../lib/api'
 import { notifyToast, runSendInBackground, sendMany } from '../lib/background-send'
 import { getCompanyId } from '../lib/context'
 import { Modal } from './ui'
+import { EMPTY_PENDING, WaContactsPicker, commitPending, pendingTo, useGroupNames, type PendingContact } from './WaContactsPicker'
+import { chatLabel, formatPhone, isGroupJid } from '../lib/wa-contacts'
 
 /**
  * Botón de envío por WhatsApp REUTILIZABLE.
@@ -59,7 +61,8 @@ export function WhatsAppSendButton({
     { open: false, options: [], resolve: null },
   )
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [manual, setManual] = useState('')
+  const [manual, setManual] = useState<PendingContact>(EMPTY_PENDING)
+  const groupNames = useGroupNames(getCompanyId() ?? '', modal.open)
 
   /** Carga destinos y resuelve a qué chat(s) enviar (abre el modal siempre). */
   const pickDestinations = async (): Promise<string[] | null | undefined> => {
@@ -72,7 +75,7 @@ export function WhatsAppSendButton({
       const opts = (r.destinations ?? []).filter((d) => d?.to)
       if (opts.length === 0 && r.whatsappTo) opts.push({ id: 'legacy', label: 'Chat configurado', to: r.whatsappTo })
       setSelected(new Set(opts.map((d) => d.to)))
-      setManual('')
+      setManual(EMPTY_PENDING)
       return await new Promise<string[] | null>((resolve) => setModal({ open: true, options: opts, resolve }))
     } catch {
       return undefined
@@ -81,15 +84,15 @@ export function WhatsAppSendButton({
 
   const confirmDest = () => {
     const tos = new Set(selected)
-    const m = manual.replace(/[^\d]/g, '').trim()
+    const m = commitPending(getCompanyId() ?? '', manual)
     if (m) tos.add(m)
     modal.resolve?.([...tos])
-    setManual('')
+    setManual(EMPTY_PENDING)
     setModal({ open: false, options: [], resolve: null })
   }
   const cancelDest = () => {
     modal.resolve?.(null)
-    setManual('')
+    setManual(EMPTY_PENDING)
     setModal({ open: false, options: [], resolve: null })
   }
   const toggle = (to: string) => setSelected((prev) => { const n = new Set(prev); n.has(to) ? n.delete(to) : n.add(to); return n })
@@ -182,8 +185,8 @@ export function WhatsAppSendButton({
     onSent?.()
   }
 
-  const manualDigits = manual.replace(/[^\d]/g, '')
-  const total = selected.size + (manualDigits ? 1 : 0)
+  const manualTo = pendingTo(manual)
+  const total = selected.size + (manualTo && !selected.has(manualTo) ? 1 : 0)
 
   return (
     <>
@@ -218,8 +221,11 @@ export function WhatsAppSendButton({
         <div className="space-y-2">
           {modal.options.length === 0 && (
             <p className="text-[12px] text-gray-500 bg-gray-50 border border-gray-100 rounded-lg px-3 py-2">
-              No hay chats guardados. Escribe un número abajo para enviar sin guardarlo.
+              No hay chats guardados. Elige un contacto o escribe un número abajo.
             </p>
+          )}
+          {modal.options.length > 0 && (
+            <p className="text-[11px] font-semibold text-gray-500 uppercase">Grupos y chats guardados</p>
           )}
           {modal.options.map((d) => {
             const on = selected.has(d.to)
@@ -230,29 +236,14 @@ export function WhatsAppSendButton({
                   {on && <CheckCircle2 className="w-4 h-4 text-white" />}
                 </div>
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-gray-800 truncate">{d.label}</p>
-                  <p className="text-[11px] text-gray-400 truncate">{d.to}</p>
+                  <p className="text-sm font-medium text-gray-800 truncate">{chatLabel(d, groupNames)}</p>
+                  <p className="text-[11px] text-gray-400 truncate">{isGroupJid(d.to) ? 'Grupo' : formatPhone(d.to)}</p>
                 </div>
               </button>
             )
           })}
-          <div className="pt-2 mt-1 border-t border-gray-100">
-            <label className="text-[11px] font-semibold text-gray-500 uppercase flex items-center gap-1.5 mb-1.5">
-              <Send className="w-3 h-3" /> Enviar a otro chat (sin guardar)
-            </label>
-            <input type="tel" inputMode="numeric" value={manual}
-              onChange={(e) => setManual(e.target.value.replace(/[^\d]/g, ''))}
-              placeholder="Ej: 573001234567 (con indicativo)"
-              className="w-full px-3 py-2.5 rounded-lg border border-dashed border-amber-400 bg-amber-50/40 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400/40" />
-            {manualDigits && (
-              <div className="mt-2 flex items-center gap-2 p-2 rounded-lg border border-dashed border-amber-400 bg-amber-50">
-                <span className="text-[10px] font-bold uppercase text-amber-700 bg-amber-200 px-1.5 py-0.5 rounded">Nuevo</span>
-                <span className="text-sm font-medium text-amber-900 truncate">{manualDigits}</span>
-                <span className="ml-auto text-[10px] text-amber-600">sin guardar</span>
-              </div>
-            )}
-            <p className="text-[10px] text-gray-400 mt-1">Solo números, con código de país. No se guarda en la configuración.</p>
-          </div>
+          <WaContactsPicker companyId={getCompanyId() ?? ''} selected={selected} onSelectedChange={setSelected}
+            pending={manual} onPendingChange={setManual} />
         </div>
       </Modal>
     </>

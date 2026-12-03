@@ -8,6 +8,8 @@ import { operationTypeLabel } from '../lib/constants'
 import { getCompanyId } from '../lib/context'
 import { GuideModal, type GuideStep } from '../components/GuideModal'
 import { WhatsAppSync } from '../components/WhatsAppSync'
+import { EMPTY_PENDING, WaContactsPicker, commitPending, pendingTo, useGroupNames, type PendingContact } from '../components/WaContactsPicker'
+import { chatLabel, formatPhone, isGroupJid } from '../lib/wa-contacts'
 import { useTracerFeatures } from '../lib/tracer-features'
 import { Badge, Button, Card, ErrorState, LoadingState, Modal, operationStatusLabel, operationStatusTone } from '../components/ui'
 
@@ -431,15 +433,19 @@ function ShareButton({ trackingCode, companyId, whatsappEnabled = true }: { trac
   const [dests, setDests] = useState<WaDest[]>([])
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [emailTo, setEmailTo] = useState('')
+  // Contacto escrito sin pulsar "Agregar" (también se envía).
+  const [pending, setPending] = useState<PendingContact>(EMPTY_PENDING)
+  const groupNames = useGroupNames(companyId ?? '', open && step === 'whatsapp')
 
   const openModal = async () => {
-    setOpen(true); setStep('channel'); setMsg(null); setSelected(new Set())
+    setOpen(true); setStep('channel'); setMsg(null); setSelected(new Set()); setPending(EMPTY_PENDING)
     if (companyId) {
       try {
         const r = await apiRequest<{ destinations?: WaDest[]; whatsappTo?: string }>(
           `/settings/whatsapp?companyId=${encodeURIComponent(companyId)}`,
         )
         const list = (r.destinations ?? []).filter((d) => d?.to)
+        if (list.length === 0 && r.whatsappTo) list.push({ id: 'legacy', label: 'Chat configurado', to: r.whatsappTo })
         setDests(list)
       } catch { setDests([]) }
       try {
@@ -458,10 +464,18 @@ function ShareButton({ trackingCode, companyId, whatsappEnabled = true }: { trac
     sendOperationWhatsAppInBackground(trackingCode, tos)
   }
 
+  // Siempre muestra el selector: chats guardados (preseleccionados) + contactos.
   const onPickWhatsApp = () => {
-    // 0 o 1 destino → enviar directo; 2+ → pedir selección.
-    if (dests.length <= 1) sendWhatsApp(dests.length === 1 ? [dests[0].to] : [])
-    else { setStep('whatsapp'); setSelected(new Set(dests.map((d) => d.to))) }
+    setStep('whatsapp'); setSelected(new Set(dests.map((d) => d.to))); setPending(EMPTY_PENDING)
+  }
+
+  const pendingDest = pendingTo(pending)
+  const sendCount = selected.size + (pendingDest && !selected.has(pendingDest) ? 1 : 0)
+  const confirmWhatsApp = () => {
+    const tos = new Set(selected)
+    const p = commitPending(companyId ?? '', pending)
+    if (p) tos.add(p)
+    if (tos.size) sendWhatsApp([...tos])
   }
 
   const sendEmail = () => {
@@ -517,7 +531,7 @@ function ShareButton({ trackingCode, companyId, whatsappEnabled = true }: { trac
                   </div>
                   <div className="text-left">
                     <p className="text-sm font-semibold text-gray-800">WhatsApp</p>
-                    <p className="text-[11px] text-gray-400">{dests.length > 1 ? `${dests.length} chats configurados — elige a cuáles` : 'Enviar al chat configurado'}</p>
+                    <p className="text-[11px] text-gray-400">{dests.length ? `${dests.length} chat(s) guardado(s) o un contacto` : 'Elige un contacto o escribe un número'}</p>
                   </div>
                 </button>
                 )}
@@ -537,6 +551,9 @@ function ShareButton({ trackingCode, companyId, whatsappEnabled = true }: { trac
             ) : (
               <>
                 <div className="overflow-y-auto p-4 space-y-2">
+                  {dests.length > 0 && (
+                    <p className="text-[11px] font-semibold text-gray-500 uppercase">Grupos y chats guardados</p>
+                  )}
                   {dests.map((d) => {
                     const on = selected.has(d.to)
                     return (
@@ -546,19 +563,21 @@ function ShareButton({ trackingCode, companyId, whatsappEnabled = true }: { trac
                           {on && <CheckCircle2 className="w-4 h-4 text-white" />}
                         </div>
                         <div className="min-w-0">
-                          <p className="text-sm font-medium text-gray-800 truncate">{d.label}</p>
-                          <p className="text-[10px] text-gray-400 truncate">{d.to}</p>
+                          <p className="text-sm font-medium text-gray-800 truncate">{chatLabel(d, groupNames)}</p>
+                          <p className="text-[10px] text-gray-400 truncate">{isGroupJid(d.to) ? 'Grupo' : formatPhone(d.to)}</p>
                         </div>
                       </button>
                     )
                   })}
+                  <WaContactsPicker companyId={companyId ?? ''} selected={selected} onSelectedChange={setSelected}
+                    pending={pending} onPendingChange={setPending} />
                 </div>
                 <div className="flex items-center gap-2 px-4 py-3 border-t border-gray-200">
                   <button onClick={() => setStep('channel')} className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-medium text-gray-600">Atrás</button>
-                  <button onClick={() => sendWhatsApp([...selected])} disabled={selected.size === 0}
+                  <button onClick={confirmWhatsApp} disabled={sendCount === 0}
                     className="flex-1 py-2.5 rounded-xl bg-[#128c7e] text-white font-semibold text-sm disabled:opacity-50 flex items-center justify-center gap-2">
                     <Send className="w-4 h-4" />
-                    Enviar ({selected.size})
+                    Enviar ({sendCount})
                   </button>
                 </div>
               </>
