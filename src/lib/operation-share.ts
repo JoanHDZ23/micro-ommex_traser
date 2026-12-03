@@ -34,7 +34,7 @@ export function sendOperationWhatsAppInBackground(trackingCode: string, tos: str
           })
           if (typeof r?.photosTotal === 'number') photos = `${r.photosSent ?? 0} de ${r.photosTotal} foto(s)`
           const lack = (r?.shortfalls ?? []).filter((s) => s.missing > 0)
-          if (lack.length) missing = `Faltaron: ${lack.map((s) => `${s.label} (${s.missing})`).join(', ')}. Reenvía ese producto.`
+          if (lack.length) missing = `Faltaron: ${lack.map((s) => `${s.label} (${s.missing})`).join(', ')}. Reenvía solo eso desde el registro.`
           return { partial: Boolean(r?.partial) }
         },
         (ok, total, partial) => {
