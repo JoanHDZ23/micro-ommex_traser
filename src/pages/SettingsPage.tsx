@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Activity, CheckCircle2, FileSpreadsheet, Save, Trash2, Camera, Package,
@@ -82,6 +82,8 @@ export function SettingsPage() {
   const [selectImage, setSelectImage] = useState(true)
   const [pasteImage, setPasteImage] = useState(true)
   const [scannerEnabled, setScannerEnabled] = useState(true)
+  // Última versión guardada de los interruptores (null = aún sin cargar).
+  const savedFeaturesRef = useRef<string | null>(null)
   const [savingTracer, setSavingTracer] = useState(false)
   const [feedbackTracer, setFeedbackTracer] = useState<string | null>(null)
   // Funciones permitidas por el panel root. Si una no está permitida, el admin
@@ -219,6 +221,21 @@ export function SettingsPage() {
         setSelectImage(featuresData.selectImage ?? true)
         setPasteImage(featuresData.pasteImage ?? true)
         setScannerEnabled(featuresData.scannerEnabled ?? true)
+        // Punto de partida del guardado automático: lo que ya está en el servidor.
+        savedFeaturesRef.current = JSON.stringify({
+          activityLog: featuresData.activityLog ?? false,
+          registrarActividad: featuresData.registrarActividad ?? false,
+          sendEmail: featuresData.sendEmail ?? false,
+          whatsappUnified: featuresData.whatsappUnified ?? false,
+          whatsappAudio: featuresData.whatsappAudio ?? false,
+          whatsappCatalog: featuresData.whatsappCatalog ?? false,
+          whatsappDocument: featuresData.whatsappDocument ?? false,
+          markerEditor: featuresData.markerEditor ?? false,
+          addProduct: featuresData.addProduct ?? true,
+          selectImage: featuresData.selectImage ?? true,
+          pasteImage: featuresData.pasteImage ?? true,
+          scannerEnabled: featuresData.scannerEnabled ?? true,
+        })
         setEmailTo(emailData.emailTo ?? '')
       } catch { /* no settings yet */ }
       finally { setLoading(false) }
@@ -277,6 +294,33 @@ export function SettingsPage() {
     } finally { setSavingSheets(false) }
   }
 
+  // ── Guardado automático de los interruptores ──────────────────────────
+  // Antes había que pulsar "Guardar" al final: si no, el cambio se veía en el
+  // interruptor pero no se aplicaba (p. ej. el escáner seguía visible). Ahora
+  // cada cambio se guarda solo (0,5 s después) y se avisa a toda la app.
+  const toggleValues = {
+    activityLog, registrarActividad, sendEmail, whatsappUnified, whatsappAudio, whatsappCatalog,
+    whatsappDocument, markerEditor, addProduct, selectImage, pasteImage, scannerEnabled,
+  }
+  const toggleJson = JSON.stringify(toggleValues)
+  useEffect(() => {
+    if (!companyId || savedFeaturesRef.current === null || toggleJson === savedFeaturesRef.current) return
+    const t = setTimeout(() => {
+      const body = JSON.parse(toggleJson) as typeof toggleValues
+      setSavingTracer(true); setFeedbackTracer(null)
+      apiRequest('/settings/features', { method: 'PUT', body: { companyId, ...body } })
+        .then(() => {
+          savedFeaturesRef.current = toggleJson
+          invalidateTracerFeaturesCache()
+          setFeedbackTracer('✓ Cambio guardado y aplicado. Los demás equipos lo reciben en menos de 1 minuto.')
+        })
+        .catch((err) => setFeedbackTracer(err instanceof Error ? err.message : 'No se pudo guardar el cambio.'))
+        .finally(() => setSavingTracer(false))
+    }, 500)
+    return () => clearTimeout(t)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toggleJson, companyId])
+
   const handleSaveTracer = async () => {
     if (!companyId) { setFeedbackTracer('No se encontró el ID de empresa.'); return }
     setSavingTracer(true); setFeedbackTracer(null)
@@ -285,6 +329,7 @@ export function SettingsPage() {
         method: 'PUT',
         body: { companyId, activityLog, registrarActividad, sendEmail, whatsappUnified, whatsappAudio, whatsappCatalog, whatsappDocument, markerEditor, addProduct, selectImage, pasteImage, scannerEnabled },
       })
+      savedFeaturesRef.current = toggleJson
       if (sendEmail) {
         await apiRequest('/settings/email', { method: 'PUT', body: { companyId, emailTo: emailTo.trim() } })
       }

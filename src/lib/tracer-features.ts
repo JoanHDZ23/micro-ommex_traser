@@ -78,6 +78,82 @@ export function useTracerFeatures(): TracerFeatures {
     const load = async () => {
       if (!companyId) return
       try {
+        const next = await fetchFeatures(companyId)
+        if (!cancelled) setFeatures(next)
+      } catch {
+        if (!cancelled) setFeatures((prev) => ({ ...prev, loading: false }))
+      }
+    }
+
+    // Recarga en caliente SIN borrar la caché previa: load() solo reemplaza
+    // `cached` si la petición tiene éxito; ante fallo se conserva lo anterior.
+    const onInvalidate = () => { void load() }
+    subscribers.add(onInvalidate)
+    startAutoRefresh()
+
+    if (!companyId) {
+      setFeatures({
+        sheetsEnabled: false, activityLog: false, sendEmail: false, emailTo: '',
+        whatsappTrazabilidad: false, whatsappUnified: false, whatsappAudio: false, whatsappCatalog: false,
+        whatsappDocument: false, markerEditor: false, registrarActividad: false,
+        locationsEnabled: false,
+        scannerEnabled: true,
+        addProduct: true, selectImage: true, pasteImage: true,
+        watermark: true, watermarkDate: true, watermarkTime: true, watermarkLocation: true,
+        loading: false,
+      })
+      return () => { cancelled = true; subscribers.delete(onInvalidate) }
+    }
+    if (cached && cacheCompanyId === companyId) {
+      setFeatures(cached)
+    } else {
+      void load()
+    }
+    return () => { cancelled = true; subscribers.delete(onInvalidate) }
+  }, [companyId])
+
+  return features
+}
+
+/**
+ * Una sola petición a la vez por empresa: con varios componentes usando el hook,
+ * una invalidación ya no dispara N peticiones iguales.
+ */
+const inflight = new Map<string, Promise<TracerFeatures>>()
+function fetchFeatures(companyId: string): Promise<TracerFeatures> {
+  const running = inflight.get(companyId)
+  if (running) return running
+  const p = loadFeatures(companyId).finally(() => inflight.delete(companyId))
+  inflight.set(companyId, p)
+  return p
+}
+
+/**
+ * Refresco automático: al volver a la app (pestaña visible / foco) y cada
+ * 60 s mientras está visible. Así un cambio hecho en Configuración o en el
+ * panel root llega a TODOS los equipos (PDAs) sin cerrar sesión ni recargar.
+ */
+const REFRESH_EVERY_MS = 60_000
+let autoRefreshOn = false
+let lastRefresh = 0
+function refreshIfStale(minAgeMs: number) {
+  if (subscribers.size === 0) return
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+  if (Date.now() - lastRefresh < minAgeMs) return
+  lastRefresh = Date.now()
+  invalidateTracerFeaturesCache()
+}
+function startAutoRefresh() {
+  if (autoRefreshOn || typeof window === 'undefined') return
+  autoRefreshOn = true
+  lastRefresh = Date.now()
+  document.addEventListener('visibilitychange', () => refreshIfStale(5_000))
+  window.addEventListener('focus', () => refreshIfStale(5_000))
+  window.addEventListener('online', () => refreshIfStale(0))
+  setInterval(() => refreshIfStale(REFRESH_EVERY_MS - 1_000), REFRESH_EVERY_MS)
+}
+
+async function loadFeatures(companyId: string): Promise<TracerFeatures> {
         const [feat, email] = await Promise.all([
           apiRequest<{
             sheetsEnabled: boolean; activityLog: boolean; sendEmail: boolean
@@ -119,37 +195,5 @@ export function useTracerFeatures(): TracerFeatures {
         cached = next
         cacheCompanyId = companyId
         setScannerAllowed(next.scannerEnabled)
-        if (!cancelled) setFeatures(next)
-      } catch {
-        if (!cancelled) setFeatures((prev) => ({ ...prev, loading: false }))
-      }
-    }
-
-    // Recarga en caliente SIN borrar la caché previa: load() solo reemplaza
-    // `cached` si la petición tiene éxito; ante fallo se conserva lo anterior.
-    const onInvalidate = () => { void load() }
-    subscribers.add(onInvalidate)
-
-    if (!companyId) {
-      setFeatures({
-        sheetsEnabled: false, activityLog: false, sendEmail: false, emailTo: '',
-        whatsappTrazabilidad: false, whatsappUnified: false, whatsappAudio: false, whatsappCatalog: false,
-        whatsappDocument: false, markerEditor: false, registrarActividad: false,
-        locationsEnabled: false,
-        scannerEnabled: true,
-        addProduct: true, selectImage: true, pasteImage: true,
-        watermark: true, watermarkDate: true, watermarkTime: true, watermarkLocation: true,
-        loading: false,
-      })
-      return () => { cancelled = true; subscribers.delete(onInvalidate) }
-    }
-    if (cached && cacheCompanyId === companyId) {
-      setFeatures(cached)
-    } else {
-      void load()
-    }
-    return () => { cancelled = true; subscribers.delete(onInvalidate) }
-  }, [companyId])
-
-  return features
+        return next
 }
