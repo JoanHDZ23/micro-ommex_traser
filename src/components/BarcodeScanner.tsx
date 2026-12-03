@@ -8,6 +8,7 @@ import {
   type Detected, type RegionKind,
 } from '../lib/barcode-scan'
 import { playScanSound } from '../lib/scan-sound'
+import { useTracerFeatures } from '../lib/tracer-features'
 
 /**
  * Escáner de código de barras. Usa el BarcodeDetector nativo (Chrome Android)
@@ -26,6 +27,7 @@ export function BarcodeScanner({ onResult, onClose, forceCamera = false }: {
   /** true = abre la cámara directamente aunque el equipo tenga lector (PDA). */
   forceCamera?: boolean
 }) {
+  const { scannerEnabled } = useTracerFeatures()
   const [error, setError] = useState<string | null>(null)
   const [initializing, setInitializing] = useState(true)
   const [scanning, setScanning] = useState(true)
@@ -82,7 +84,7 @@ export function BarcodeScanner({ onResult, onClose, forceCamera = false }: {
 
   useEffect(() => {
     // La cámara solo se enciende en modo cámara (no en PDA ni mientras se detecta).
-    if (mode !== 'camera') return
+    if (!scannerEnabled || mode !== 'camera') return
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | null = null
     const confirmer = createReadConfirmer()
@@ -265,7 +267,7 @@ export function BarcodeScanner({ onResult, onClose, forceCamera = false }: {
       stopAll()
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode])
+  }, [mode, scannerEnabled])
 
   const handleClose = () => { cancelAnimationFrame(animRef.current); controlsRef.current?.stop(); streamRef.current?.getTracks().forEach((t) => t.stop()); onClose() }
 
@@ -331,6 +333,8 @@ export function BarcodeScanner({ onResult, onClose, forceCamera = false }: {
     wedgeRef.current?.focus()
     return () => { if (wedgeTimer.current) clearTimeout(wedgeTimer.current) }
   }, [mode, manualInput])
+
+  if (!scannerEnabled) return null
 
   if (mode !== 'camera') {
     return (

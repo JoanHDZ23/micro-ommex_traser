@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   Activity, CheckCircle2, FileSpreadsheet, Save, Trash2, Camera, Package,
   Mail, Mic, FileText, Link2, ClipboardPaste, Image as ImageIcon, ListChecks,
+  ScanLine,
 } from 'lucide-react'
 import { apiRequest } from '../lib/api'
 import { renewSession } from '../lib/auth'
@@ -80,6 +81,7 @@ export function SettingsPage() {
   const [addProduct, setAddProduct] = useState(true)
   const [selectImage, setSelectImage] = useState(true)
   const [pasteImage, setPasteImage] = useState(true)
+  const [scannerEnabled, setScannerEnabled] = useState(true)
   const [savingTracer, setSavingTracer] = useState(false)
   const [feedbackTracer, setFeedbackTracer] = useState<string | null>(null)
   // Funciones permitidas por el panel root. Si una no está permitida, el admin
@@ -195,6 +197,7 @@ export function SettingsPage() {
             sheetsEnabled: boolean; activityLog: boolean; registrarActividad?: boolean; sendEmail: boolean
             whatsappUnified?: boolean; whatsappAudio?: boolean; whatsappCatalog?: boolean; whatsappDocument?: boolean; markerEditor?: boolean
             addProduct?: boolean; selectImage?: boolean; pasteImage?: boolean
+            scannerEnabled?: boolean
             allowed?: Record<string, boolean>
           }>(`/settings/features?companyId=${encodeURIComponent(companyId)}`),
           apiRequest<{ emailTo: string }>(`/settings/email?companyId=${encodeURIComponent(companyId)}`),
@@ -215,6 +218,7 @@ export function SettingsPage() {
         setAddProduct(featuresData.addProduct ?? true)
         setSelectImage(featuresData.selectImage ?? true)
         setPasteImage(featuresData.pasteImage ?? true)
+        setScannerEnabled(featuresData.scannerEnabled ?? true)
         setEmailTo(emailData.emailTo ?? '')
       } catch { /* no settings yet */ }
       finally { setLoading(false) }
@@ -279,7 +283,7 @@ export function SettingsPage() {
     try {
       await apiRequest('/settings/features', {
         method: 'PUT',
-        body: { companyId, activityLog, registrarActividad, sendEmail, whatsappUnified, whatsappAudio, whatsappCatalog, whatsappDocument, markerEditor, addProduct, selectImage, pasteImage },
+        body: { companyId, activityLog, registrarActividad, sendEmail, whatsappUnified, whatsappAudio, whatsappCatalog, whatsappDocument, markerEditor, addProduct, selectImage, pasteImage, scannerEnabled },
       })
       if (sendEmail) {
         await apiRequest('/settings/email', { method: 'PUT', body: { companyId, emailTo: emailTo.trim() } })
@@ -312,7 +316,7 @@ export function SettingsPage() {
   // Indica si hay al menos una función de trazabilidad editable por el admin.
   const hasTracerGroups = canAny(
     'markerEditor', 'whatsappCatalog', 'addProduct', 'selectImage', 'pasteImage',
-    'activityLog', 'registrarActividad', 'whatsappUnified', 'whatsappAudio', 'whatsappDocument', 'sendEmail',
+    'activityLog', 'registrarActividad', 'whatsappUnified', 'whatsappAudio', 'whatsappDocument', 'sendEmail', 'scannerEnabled',
   )
 
   return (
@@ -329,6 +333,23 @@ export function SettingsPage() {
       {/* ── FUNCIONES DE TRAZABILIDAD (estilo ajustes iOS) ── */}
       {hasTracerGroups && (
         <div className="space-y-5">
+          {/* Grupo: Escáner de códigos (clave del backend: scannerEnabled) */}
+          {can('scannerEnabled') && (
+            <SettingsGroup
+              title="Escáner de códigos"
+              footer="Controla el acceso a la cámara lectora y a los lectores de códigos conectados. La captura de fotos permanece disponible."
+            >
+              <SettingsToggleRow
+                icon={ScanLine}
+                iconColor="#d97706"
+                label="Permitir escanear productos"
+                sublabel="Activa o desactiva el escáner para toda la empresa"
+                checked={scannerEnabled}
+                onToggle={() => setScannerEnabled((value) => !value)}
+              />
+            </SettingsGroup>
+          )}
+
           {/* Grupo: Captura y edición de fotos */}
           {can('markerEditor') && (
             <SettingsGroup

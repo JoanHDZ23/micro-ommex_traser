@@ -9,6 +9,7 @@ import {
 import { effectiveQtyMode, getPrimarySheetId, getSheetColumns, hasSheetColumns, parseExpectedQty, rowStatus, setPrimarySheet, setSheetColumns, type CountStatus, type QtyMode } from '../lib/db-settings'
 import { apiRequest, fileToBase64, syncSheetToGoogle, warmSheetCache, type CompanySheet, type Operation, type ParsedTable, type SheetData } from '../lib/api'
 import { getCompanyId, getOperatorName } from '../lib/context'
+import { useTracerFeatures } from '../lib/tracer-features'
 import { BarcodeScanner } from './BarcodeScanner'
 import { ActionMenu, type ActionMenuItem } from './ActionMenu'
 import { SCAN_PRIORITY, useHardwareScanner } from '../lib/hardware-scanner'
@@ -173,6 +174,7 @@ function PiecesBadge({ pieces }: { pieces: number }) {
 type StatusFilter = 'all' | 'pending' | 'partial' | 'over' | 'complete' | 'mine'
 
 function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, sheetId, codeColumn, expectedColumn, qtyMode, filteredRowsRef }: DataTableProps) {
+  const { scannerEnabled } = useTracerFeatures()
   const [filterCol, setFilterCol] = useState<number>(-1) // -1 = todas (filtro global)
   const [filterText, setFilterText] = useState(initialFilter ?? '')
   // Filtros por columna (estilo Excel): { [colIndex]: texto }. Se aplican con AND.
@@ -516,11 +518,11 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
           />
         </div>
         {/* Escanear para filtrar: cámara o gatillo SCAN según el equipo */}
-        <Button variant="secondary" size="md" onClick={onScanClick} title="Escanear un código para buscarlo"
+        {scannerEnabled && <Button variant="secondary" size="md" onClick={onScanClick} title="Escanear un código para buscarlo"
           leftIcon={resolveScanMethod() === 'camera' ? <Camera className="w-4 h-4" /> : <ScanLine className="w-4 h-4" />}
           className="flex-shrink-0">
           <span className="hidden sm:inline">Escanear</span>
-        </Button>
+        </Button>}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
         <select

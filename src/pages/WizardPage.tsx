@@ -989,13 +989,32 @@ export function WizardPage() {
       // Producto activo AL MOMENTO de tomar la foto (ref para leer el valor
       // actual sin depender del render). Así cada foto recuerda su producto.
       const photoProduct = trayProductRef.current
-      let nextIdx = 0
-      setCaptureTray((prev) => {
-        nextIdx = prev.length
-        return [...prev, dataUrl]
-      })
-      setTrayComments((prev) => [...prev, ''])
-      setTrayPhotoProducts((prev) => [...prev, photoProduct])
+      const nextTray = [...captureTray, dataUrl]
+      const nextComments = [...trayComments, '']
+      const nextProducts = [...trayPhotoProducts, photoProduct]
+      // Confirma IndexedDB ANTES de mostrar la nueva captura como segura. La
+      // escritura no depende de la conexión ni del debounce de la bandeja.
+      try {
+        await saveTrayDraft(trackingCode ?? '', {
+          photos: nextTray,
+          comments: nextComments,
+          photoProducts: nextProducts,
+          productCode: trayProductCode,
+          message: trayMessage,
+        }, true)
+      } catch {
+        setFeedback('No se pudo guardar la foto localmente. Revisa el espacio disponible e inténtalo de nuevo.')
+        setCaptureTray(nextTray)
+        setTrayComments(nextComments)
+        setTrayPhotoProducts(nextProducts)
+        setShowCaptureTray(true)
+        setTrayFullIdx(nextTray.length - 1)
+        return
+      }
+      const nextIdx = nextTray.length - 1
+      setCaptureTray(nextTray)
+      setTrayComments(nextComments)
+      setTrayPhotoProducts(nextProducts)
       setShowCaptureTray(true)
       setTrayFullIdx(nextIdx)
     } catch {
@@ -1725,6 +1744,15 @@ export function WizardPage() {
       setLocalPhotos(pendingLocalPhotos(cached, serverPhotos))
     })
   }, [operation, trackingCode])
+
+  useEffect(() => {
+    const onUploaded = (event: Event) => {
+      const id = (event as CustomEvent<{ id?: string }>).detail?.id
+      if (id) setLocalPhotos((photos) => photos.filter((photo) => photo.id !== id))
+    }
+    window.addEventListener('photo-cache:uploaded', onUploaded)
+    return () => window.removeEventListener('photo-cache:uploaded', onUploaded)
+  }, [])
 
   // ── Restaurar la bandeja de fotos tras una recarga ──
   // Al tomar una foto con la cámara NATIVA, el SO puede descargar la webview y
@@ -2582,7 +2610,7 @@ export function WizardPage() {
   // Mientras la cámara de fotos está abierta no actúa (la cámara multi tiene el suyo).
   useHardwareScanner((code) => {
     applyScannedProductToTray(code)
-  }, { enabled: showCaptureTray && !showCamera, priority: SCAN_PRIORITY.page })
+  }, { enabled: features.scannerEnabled && showCaptureTray && !showCamera, priority: SCAN_PRIORITY.page })
 
   // Captura foto y escribe TODO el texto detectado en el campo indicado.
   // target: 'scan' → nombre en el modal de escaneo · 'code' → campo del modal de agregar producto
@@ -2787,8 +2815,8 @@ export function WizardPage() {
       {/* Chat body: en pantallas anchas el contenido queda centrado con un
           ancho cómodo (antes las fotos se estiraban a todo el ancho). El espacio
           extra abajo evita que el botón flotante "Escanear" tape el último producto. */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-2 py-3 sm:p-4 chat-surface">
-      <div className="mx-auto w-full max-w-3xl space-y-3 pb-20">
+      <div className="flex-1 min-h-0 overflow-y-auto px-2 py-3 sm:px-5 sm:py-5 chat-surface">
+      <div className="mx-auto w-full max-w-3xl space-y-4 pb-24">
 
         {/* Completed actions */}
         {isCompleted && (
@@ -3039,11 +3067,11 @@ export function WizardPage() {
                           {groupSel && <CheckCircle2 className="w-4 h-4 text-white" />}
                         </span>
                       )}
-                      <div className={`w-full max-w-[92%] chat-bubble-out rounded-xl shadow-sm overflow-hidden ${groupSel ? 'ring-2 ring-[var(--color-primary)]/40' : ''}`}>
+                      <div className={`w-full max-w-[94%] chat-bubble-out rounded-2xl shadow-md shadow-slate-900/5 overflow-hidden transition-shadow ${groupSel ? 'ring-2 ring-[var(--color-primary)]/40' : ''}`}>
                         {/* Header de la tarjeta álbum */}
-                        <div className="flex items-center justify-between px-3 pt-2.5 pb-1">
+                        <div className="flex items-center justify-between px-3.5 pt-3 pb-2">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-[10px] font-bold text-[var(--color-primary)] uppercase tracking-wide">🖼 {group.length} fotos</span>
+                            <span className="rounded-full bg-white/70 px-2.5 py-1 text-[10px] font-bold text-[var(--color-primary)] uppercase tracking-wide">🖼 {group.length} fotos</span>
                           </div>
                           <span className="text-[9px] text-gray-400">
                             {new Date(first.timestamp).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}
@@ -3051,9 +3079,9 @@ export function WizardPage() {
                         </div>
 
                         {/* Cuadrícula de fotos */}
-                        <div className={`grid gap-0.5 px-2 ${group.length === 2 ? 'grid-cols-2' : group.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                        <div className={`grid gap-1.5 px-3 ${group.length === 2 ? 'grid-cols-2' : group.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
                           {group.map(({ photo: ph, idx: phIdx }) => (
-                            <div key={phIdx} className="relative aspect-square rounded overflow-hidden bg-gray-200">
+                            <div key={phIdx} className="relative aspect-square rounded-xl overflow-hidden bg-gray-200 ring-1 ring-black/5">
                               {photoSrc(ph, 300) ? (
                                 <img src={photoSrc(ph, 300)!} className="w-full h-full object-cover" loading="lazy"
                                   onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }} />
@@ -4292,7 +4320,7 @@ export function WizardPage() {
                 <div className="flex items-center gap-2">
                   {/* Chip del producto actual: toca para buscar por texto en la
                       DATA (o, sin DATA fijada, abre el escáner). */}
-                  <button
+                  {features.scannerEnabled && <button
                     type="button"
                     onClick={() => { if (recordSettings.dbSheetId) { setTrayDbSearchInitial(''); setShowTrayDbSearch(true) } else { setShowTrayScanner(true) } }}
                     className={`flex-1 min-w-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium ${current ? 'bg-emerald-500/90 text-white' : 'bg-white/10 text-white/80'}`}
@@ -4301,7 +4329,7 @@ export function WizardPage() {
                     <span className="truncate">
                       {current ? `${trayProductPrefilled && current === trayProductCode ? 'Último: ' : ''}${current}` : 'General (sin producto)'}
                     </span>
-                  </button>
+                  </button>}
                   {/* Opción 5: ESCANEAR directo. Un toque abre la cámara de
                       código de barras sin pasar por ningún modal, con o sin
                       DATA fijada. Al leer, el código se asigna al instante y (si
@@ -4437,7 +4465,7 @@ export function WizardPage() {
       ))(Math.min(Math.max(0, trayFullIdx ?? captureTray.length - 1), captureTray.length - 1))}
 
       {/* Escáner de código de barras en la bandeja de fotos (sin base de datos fijada) */}
-      {showTrayScanner && (
+      {showTrayScanner && features.scannerEnabled && (
         <BarcodeScanner
           onResult={(code) => {
             setShowTrayScanner(false)
@@ -4565,7 +4593,7 @@ export function WizardPage() {
       )}
 
       {/* Barcode Scanner */}
-      {showScanner && <BarcodeScanner onResult={handleScanResult} onClose={() => setShowScanner(false)} />}
+      {showScanner && features.scannerEnabled && <BarcodeScanner onResult={handleScanResult} onClose={() => setShowScanner(false)} />}
 
       {/* Confirm scanned product */}
       {scanConfirmOpen && (

@@ -9,6 +9,7 @@ import { drawStampOnCanvas, getAddress, getAddressNow, getCoordsNow, primeCoords
 import { searchInSheet, warmSheetCache, type SheetSearchItem } from '../lib/api'
 import { compressImageToBase64 } from '../lib/image-compress'
 import { getCompanyId } from '../lib/context'
+import { useTracerFeatures } from '../lib/tracer-features'
 
 /**
  * Resolución máxima del frame que se guarda en memoria (preview/bandeja).
@@ -157,6 +158,7 @@ export function CameraCapture({
   dbConfig,
   initialProductCode,
 }: CameraCaptureProps) {
+  const { scannerEnabled } = useTracerFeatures()
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
   // Input oculto para abrir la galería del dispositivo desde la cámara.
@@ -607,7 +609,7 @@ export function CameraCapture({
         </div>
 
         {/* Barra de producto (modo multi): escanear / buscar en DATA sin salir. */}
-        {multi && allowProductLink && !preview && !error && (
+        {scannerEnabled && multi && allowProductLink && !preview && !error && (
           <div className="mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
             <button
               type="button"

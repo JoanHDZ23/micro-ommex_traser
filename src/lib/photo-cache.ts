@@ -1,9 +1,8 @@
 /**
  * Photo Cache — almacena fotos localmente en IndexedDB
- * - Las fotos se guardan instantáneamente al capturar
- * - Se muestran desde cache local (sin esperar Drive)
- * - Se suben a Drive en background
- * - Se auto-eliminan después de 24 horas
+ * - Las fotos se guardan en IndexedDB antes de cualquier subida
+ * - Permanecen localmente si la subida falla o queda pendiente
+ * - Se eliminan del dispositivo al confirmar la subida al almacenamiento remoto
  */
 
 import { withTimeout } from './upload-chunks'
@@ -191,9 +190,12 @@ function updatePhoto(id: string, change: (photo: CachedPhoto) => void): Promise<
   })
 }
 
-/** Marca una foto como subida pero la MANTIENE en IndexedDB hasta el guardado final (Req 5). */
+/** Elimina del dispositivo una foto solo después de confirmarla como subida. */
 export async function markAsUploaded(id: string): Promise<void> {
-  await updatePhoto(id, (p) => { p.uploaded = true })
+  await runTx<void>('readwrite', (store) => { store.delete(id) })
+  try {
+    window.dispatchEvent(new CustomEvent('photo-cache:uploaded', { detail: { id } }))
+  } catch { /* SSR */ }
 }
 
 /** Registra un intento fallido: los pasajeros (señal) no cuentan para el tope. */

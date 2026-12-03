@@ -26,9 +26,6 @@ const DB_VERSION = 1
 
 /** Tope de fotos por bandeja persistida. */
 const MAX_TRAY_PHOTOS = 30
-/** Borradores más antiguos que esto se consideran caducos. */
-const MAX_AGE_MS = 24 * 60 * 60 * 1000 // 24 h
-
 export interface TrayDraft {
   photos: string[]          // dataURLs de las fotos (restauradas desde IndexedDB)
   comments: string[]        // comentario por foto (paralelo a photos)
@@ -112,7 +109,11 @@ function readMeta(trackingCode: string): TrayMeta | null {
  * ligero (claves + comentarios + producto + mensaje) va a localStorage.
  * Best-effort: si algo falla, la UI sigue con el estado en memoria.
  */
-export async function saveTrayDraft(trackingCode: string, draft: Omit<TrayDraft, 'savedAt'>): Promise<void> {
+export async function saveTrayDraft(
+  trackingCode: string,
+  draft: Omit<TrayDraft, 'savedAt'>,
+  requireDurable = false,
+): Promise<void> {
   if (!trackingCode) return
   try {
     const photos = (draft.photos ?? []).slice(0, MAX_TRAY_PHOTOS)
@@ -139,20 +140,17 @@ export async function saveTrayDraft(trackingCode: string, draft: Omit<TrayDraft,
     // El meta es pequeño (sin base64): localStorage.setItem no congela ni
     // revienta la cuota aunque haya 30 fotos.
     localStorage.setItem(metaKey(trackingCode), JSON.stringify(meta))
-  } catch {
+  } catch (err) {
+    if (requireDurable) throw err
     /* IDB/cuota/modo privado: la bandeja sigue en memoria */
   }
 }
 
-/** Lee la bandeja persistida del registro (o null si no hay o está caduca). */
+/** Lee la bandeja persistida del registro; las fotos no caducan sin subir. */
 export async function loadTrayDraft(trackingCode: string): Promise<TrayDraft | null> {
   if (!trackingCode) return null
   const meta = readMeta(trackingCode)
   if (!meta || !Array.isArray(meta.keys) || meta.keys.length === 0) return null
-  if (typeof meta.savedAt === 'number' && Date.now() - meta.savedAt > MAX_AGE_MS) {
-    await clearTrayDraft(trackingCode)
-    return null
-  }
   try {
     const photos = await Promise.all(meta.keys.map((k) => idbGet(k)))
     const present = photos.filter((p): p is string => typeof p === 'string' && p.length > 0)

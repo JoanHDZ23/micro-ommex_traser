@@ -21,6 +21,7 @@ import { ReceivedQty } from './ReceivedQty'
 import { SCAN_PRIORITY, useHardwareScanner } from '../lib/hardware-scanner'
 import { searchResultMarkKeys } from '../lib/mark-keys'
 import { getOfflineSheetData } from '../lib/local-tables'
+import { useTracerFeatures } from '../lib/tracer-features'
 
 export interface DbProductSearchProps {
   /** Id de la tabla DATA fijada en el registro. */
@@ -53,6 +54,7 @@ export function DbProductSearch({
   onSelect,
   autoFocus = true,
 }: DbProductSearchProps) {
+  const { scannerEnabled } = useTracerFeatures()
   const [value, setValue] = useState(initialValue)
   const [loading, setLoading] = useState(false)
   const [results, setResults] = useState<SheetSearchItem[]>([])
@@ -170,14 +172,14 @@ export function DbProductSearch({
               autoFocus={autoFocus}
             />
           </div>
-          <button
+          {scannerEnabled && <button
             type="button"
             onClick={() => setScannerOpen(true)}
             title="Escanear código de barras"
             className="px-3 py-2.5 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center flex-shrink-0"
           >
             <QrCode className="w-5 h-5" />
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -273,7 +275,7 @@ export function DbProductSearch({
         <p className="text-[11px] text-red-600">{receivedError}</p>
       )}
 
-      {scannerOpen && (
+      {scannerOpen && scannerEnabled && (
         <BarcodeScanner onResult={onScan} onClose={() => setScannerOpen(false)} />
       )}
     </div>

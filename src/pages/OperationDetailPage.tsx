@@ -145,38 +145,40 @@ export function OperationDetailPage() {
   const totalPhotos = operation.photos.length + (operation.lineaBlanca ?? []).reduce((sum, p) => sum + p.photos.length, 0)
 
   return (
-    <div className="p-4 space-y-4 pb-24">
+    <div className="min-h-full bg-slate-50 p-3 sm:p-5 space-y-4 pb-24">
       <GuideModal storageKey="detail" heading="Detalle y opciones" steps={DETAIL_GUIDE} />
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <button onClick={() => navigate('/history')} className="w-9 h-9 rounded-lg bg-gray-100 flex items-center justify-center">
-          <ArrowLeft className="w-5 h-5 text-gray-600" />
-        </button>
-        <div className="flex-1 min-w-0">
-          <h2 className="text-base font-bold text-gray-900">{operation.trackingCode}</h2>
-          <p className="text-xs text-gray-500">{operationTypeLabel(operation.operationType, opTypes)}{operation.vehiclePlate ? ` · ${operation.vehiclePlate}` : ''}</p>
+      <section className="rounded-3xl bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-900 p-4 sm:p-5 shadow-lg shadow-blue-950/10 space-y-4">
+        <div className="flex items-center gap-3">
+          <button onClick={() => navigate('/history')} aria-label="Volver al historial" className="w-10 h-10 rounded-2xl bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors">
+            <ArrowLeft className="w-5 h-5 text-white" />
+          </button>
+          <div className="flex-1 min-w-0">
+            <p className="text-[10px] uppercase tracking-[0.18em] text-blue-200">Detalle de operación</p>
+            <h2 className="text-lg font-bold text-white truncate">{operation.trackingCode}</h2>
+            <p className="text-xs text-blue-100/80 truncate">{operationTypeLabel(operation.operationType, opTypes)}{operation.vehiclePlate ? ` · ${operation.vehiclePlate}` : ''}</p>
+          </div>
+          <Badge tone={operationStatusTone(operation.status)}>
+            {operationStatusLabel(operation.status)}
+          </Badge>
         </div>
-        <Badge tone={operationStatusTone(operation.status)}>
-          {operationStatusLabel(operation.status)}
-        </Badge>
-      </div>
 
-      {/* Info cards */}
-      <div className="grid grid-cols-2 gap-2">
-        <InfoCard icon={User} label="Operador" value={operation.operatorName} />
-        <InfoCard icon={Calendar} label="Fecha" value={date.toLocaleDateString('es-CO')} />
-        {operation.vehiclePlate && <InfoCard icon={MapPin} label="Detalle" value={operation.vehiclePlate} />}
-        {operation.isTransfer && operation.origin && <InfoCard icon={MapPin} label="Origen" value={operation.origin.name} />}
-        {operation.destination
-          ? <InfoCard icon={MapPin} label={operation.isTransfer ? 'Destino' : 'Lugar'} value={operation.destination.name} />
-          : operation.locationName && <InfoCard icon={MapPin} label="Lugar" value={operation.locationName} />}
-        <InfoCard icon={Clock} label="Hora" value={date.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })} />
-        <InfoCard icon={Camera} label="Fotos" value={`${totalPhotos} total`} />
-        {(operation.lineaBlanca ?? []).length > 0 && (
-          <InfoCard icon={Package} label="Productos" value={`${operation.lineaBlanca.length} prod.`} />
-        )}
-      </div>
+        <div className="grid grid-cols-2 gap-2">
+          <InfoCard icon={User} label="Operador" value={operation.operatorName} />
+          <InfoCard icon={Calendar} label="Fecha" value={date.toLocaleDateString('es-CO')} />
+          {operation.vehiclePlate && <InfoCard icon={MapPin} label="Detalle" value={operation.vehiclePlate} />}
+          {operation.isTransfer && operation.origin && <InfoCard icon={MapPin} label="Origen" value={operation.origin.name} />}
+          {operation.destination
+            ? <InfoCard icon={MapPin} label={operation.isTransfer ? 'Destino' : 'Lugar'} value={operation.destination.name} />
+            : operation.locationName && <InfoCard icon={MapPin} label="Lugar" value={operation.locationName} />}
+          <InfoCard icon={Clock} label="Hora" value={date.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })} />
+          <InfoCard icon={Camera} label="Fotos" value={`${totalPhotos} total`} />
+          {(operation.lineaBlanca ?? []).length > 0 && (
+            <InfoCard icon={Package} label="Productos" value={`${operation.lineaBlanca.length} prod.`} />
+          )}
+        </div>
+      </section>
 
+      <section className="rounded-3xl border border-slate-200 bg-white p-3 shadow-sm space-y-2.5">
       {/* Continue button */}
       {operation.status === 'EN_PROCESO' && (
         <Button
@@ -236,14 +238,16 @@ export function OperationDetailPage() {
       <VerifyPhotosButton trackingCode={operation.trackingCode} />
 
       <DeleteButton trackingCode={operation.trackingCode} />
+      </section>
 
       {/* ── Registro fotográfico ── */}
       {operation.photos.length > 0 && (
-        <Card as="section" className="space-y-3">
-          <h4 className="text-sm font-semibold text-gray-700">
-            Registro fotográfico ({operation.photos.length} fotos)
-          </h4>
-          <div className="grid grid-cols-2 gap-2">
+        <Card as="section" className="space-y-3 rounded-3xl border border-slate-200 shadow-sm">
+          <div className="flex items-center justify-between">
+            <h4 className="text-sm font-bold text-slate-800">Registro fotográfico</h4>
+            <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700">{operation.photos.length} fotos</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
             {operation.photos.map((photo, i) => (
               <PhotoCard key={i} photo={photo} onClick={() => setLightbox(photo)} useCommentAsTitle />
             ))}
@@ -498,7 +502,7 @@ function ShareButton({ trackingCode, companyId, whatsappEnabled = true }: { trac
         onClick={() => void openModal()}
         fullWidth
         leftIcon={<Share2 className="w-4 h-4" />}
-        className="bg-[#128c7e] hover:bg-[#128c7e] text-white active:scale-[0.98]"
+        className="bg-blue-600 hover:bg-blue-700 text-white active:scale-[0.98] shadow-md shadow-blue-600/20"
       >
         Enviar / Compartir
       </Button>
@@ -724,11 +728,13 @@ function InfoCard({ icon: Icon, label, value }: {
   value: string
 }) {
   return (
-    <Card padding="sm" className="flex items-center gap-2">
-      <Icon className="w-4 h-4 text-gray-400 flex-shrink-0" />
+    <Card padding="sm" className="min-h-[4rem] rounded-2xl border border-slate-100 bg-white shadow-sm flex items-center gap-2.5">
+      <span className="w-8 h-8 rounded-xl bg-blue-50 flex items-center justify-center flex-shrink-0">
+        <Icon className="w-4 h-4 text-blue-600" />
+      </span>
       <div className="min-w-0">
-        <p className="text-[10px] text-gray-400 uppercase">{label}</p>
-        <p className="text-xs font-semibold text-gray-800 truncate">{value}</p>
+        <p className="text-[9px] font-semibold tracking-wide text-slate-400 uppercase">{label}</p>
+        <p className="text-xs font-semibold text-slate-800 truncate">{value}</p>
       </div>
     </Card>
   )

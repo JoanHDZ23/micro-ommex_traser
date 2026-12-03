@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { apiRequest } from './api'
 import { getCompanyId } from './context'
+import { setScannerAllowed } from './scanner-gate'
 
 export type TracerFeatures = {
   sheetsEnabled: boolean
+  scannerEnabled: boolean
   activityLog: boolean
   sendEmail: boolean
   emailTo: string
@@ -63,6 +65,8 @@ export function useTracerFeatures(): TracerFeatures {
       whatsappDocument: false, markerEditor: false, registrarActividad: false,
       locationsEnabled: false,
       // Acciones base: default-on mientras carga, para no "parpadear" ocultándolas.
+      // El escáner también: sin red (PDA en bodega) debe seguir funcionando.
+      scannerEnabled: true,
       addProduct: true, selectImage: true, pasteImage: true,
       watermark: true, watermarkDate: true, watermarkTime: true, watermarkLocation: true,
       loading: true,
@@ -77,6 +81,7 @@ export function useTracerFeatures(): TracerFeatures {
         const [feat, email] = await Promise.all([
           apiRequest<{
             sheetsEnabled: boolean; activityLog: boolean; sendEmail: boolean
+            scannerEnabled?: boolean
             whatsappTrazabilidad?: boolean
             whatsappUnified?: boolean; whatsappAudio?: boolean; whatsappCatalog?: boolean
             whatsappDocument?: boolean; markerEditor?: boolean; registrarActividad?: boolean
@@ -88,6 +93,8 @@ export function useTracerFeatures(): TracerFeatures {
         ])
         const next: TracerFeatures = {
           sheetsEnabled: feat.sheetsEnabled ?? false,
+          // Default-on: un backend que aún no envía la clave no apaga el escáner.
+          scannerEnabled: feat.scannerEnabled ?? true,
           activityLog: feat.activityLog ?? false,
           sendEmail: feat.sendEmail ?? false,
           emailTo: email.emailTo ?? '',
@@ -111,6 +118,7 @@ export function useTracerFeatures(): TracerFeatures {
         }
         cached = next
         cacheCompanyId = companyId
+        setScannerAllowed(next.scannerEnabled)
         if (!cancelled) setFeatures(next)
       } catch {
         if (!cancelled) setFeatures((prev) => ({ ...prev, loading: false }))
@@ -128,6 +136,7 @@ export function useTracerFeatures(): TracerFeatures {
         whatsappTrazabilidad: false, whatsappUnified: false, whatsappAudio: false, whatsappCatalog: false,
         whatsappDocument: false, markerEditor: false, registrarActividad: false,
         locationsEnabled: false,
+        scannerEnabled: true,
         addProduct: true, selectImage: true, pasteImage: true,
         watermark: true, watermarkDate: true, watermarkTime: true, watermarkLocation: true,
         loading: false,

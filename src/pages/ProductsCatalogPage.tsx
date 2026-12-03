@@ -329,6 +329,7 @@ export function ProductsCatalogPage() {
 
 /** Modal para registrar un producto asignándolo a una operación existente */
 function RegisterProductModal({ companyId, onClose, onDone }: { companyId: string; onClose: () => void; onDone: () => void }) {
+  const { scannerEnabled } = useTracerFeatures()
   const [productCode, setProductCode] = useState('')
   const [descripcion, setDescripcion] = useState('')
   const [operations, setOperations] = useState<Operation[]>([])
@@ -417,10 +418,10 @@ function RegisterProductModal({ companyId, onClose, onDone }: { companyId: strin
             <input type="text" value={productCode} onChange={(e) => setProductCode(e.target.value.toUpperCase())}
               placeholder="CÓDIGO..." autoFocus
               className="flex-1 px-3 py-2.5 rounded-lg border border-gray-200 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/30" />
-            <button type="button" onClick={() => setShowScanner(true)} title="Escanear código de barras"
+            {scannerEnabled && <button type="button" onClick={() => setShowScanner(true)} title="Escanear código de barras"
               className="px-3 py-2.5 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
               <QrCode className="w-5 h-5" />
-            </button>
+            </button>}
           </div>
         </div>
 

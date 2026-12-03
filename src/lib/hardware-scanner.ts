@@ -12,8 +12,9 @@
  *    al manejador ACTIVO con mayor prioridad (p. ej. el escáner abierto encima
  *    de la página). Así un solo lector sirve en toda la app sin abrir la cámara.
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { markHardwareScannerSeen } from './scanner-device'
+import { isScannerAllowed, subscribeScannerAllowed } from './scanner-gate'
 
 export type ScanHandler = (code: string) => void
 
@@ -206,12 +207,13 @@ export function registerScanHandler(ref: { current: ScanHandler }, priority = 0)
  */
 export function useHardwareScanner(handler: ScanHandler, opts: { enabled?: boolean; priority?: number } = {}): void {
   const { enabled = true, priority = 0 } = opts
+  const scannerEnabled = useSyncExternalStore(subscribeScannerAllowed, isScannerAllowed, () => true)
   const ref = useRef(handler)
   ref.current = handler
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || !scannerEnabled) return
     return registerScanHandler(ref, priority)
-  }, [enabled, priority])
+  }, [enabled, priority, scannerEnabled])
 }
 
 /** Prioridades usadas en la app (mayor = recibe el código primero). */
