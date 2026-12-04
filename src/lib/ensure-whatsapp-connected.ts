@@ -3,18 +3,19 @@
  * intentar enviar un registro, fotos o productos.
  *
  * Problema que resuelve: el usuario pulsaba "Compartir" / "Enviar por WhatsApp"
- * sin haber abierto el panel de sincronización, y la sesión estaba caída
- * (Render spin-down, reconexión pendiente). El envío fallaba con errores
- * confusos y no se enviaban todas las imágenes.
+ * y la sesión estaba caída (Render spin-down, reconexión pendiente). El envío
+ * fallaba con errores confusos y no se enviaban todas las imágenes.
  *
  * Estrategia:
  *  1. Consulta el estado actual.
  *  2. Si ya está 'open', devuelve true de inmediato.
- *  3. Si no, dispara /whatsapp-web/start (reutiliza credenciales guardadas;
+ *  3. Si está 'qr' (requiere escanear), no va a conectar solo: devuelve false
+ *     rápido para no hacer esperar al usuario.
+ *  4. Si no, dispara /whatsapp-web/start (reutiliza credenciales guardadas;
  *     solo pedirá QR si de verdad no hay sesión).
- *  4. Hace polling del estado hasta que quede 'open' o se agote el tiempo.
- *  5. Devuelve true si quedó conectado; false si no (quien llama decide si
- *     abrir el modal de sincronización para que el usuario escanee el QR).
+ *  5. Hace polling del estado hasta que quede 'open' o se agote el tiempo.
+ *  6. Devuelve true si quedó conectado; false si no (quien llama decide si
+ *     abrir el panel de vinculación para que el usuario escanee el QR).
  */
 import { apiRequest } from './api'
 import { getCompanyId, getOperatorName } from './context'
@@ -28,17 +29,26 @@ interface StatusResp {
   error: string | null
 }
 
-const POLL_INTERVAL_MS = 2500
+const POLL_INTERVAL_MS = 1500
 
 /**
  * Asegura la conexión de WhatsApp.
  *
- * @param timeoutMs Tiempo máximo de espera (por defecto 25s: suficiente para
+ * Estrategia:
+ *  1. Consulta el estado actual.
+ *  2. Si ya está 'open', devuelve true de inmediato.
+ *  3. Si está 'qr' (requiere escanear), no va a conectar solo: devuelve false
+ *     rápido para no hacer esperar al usuario.
+ *  4. Si no, dispara /whatsapp-web/start (reutiliza credenciales guardadas;
+ *     solo pedirá QR si de verdad no hay sesión).
+ *  5. Hace polling del estado hasta que quede 'open' o se agote el tiempo.
+ *
+ * @param timeoutMs Tiempo máximo de espera (por defecto 30s: suficiente para
  *                  que Baileys reconecte con credenciales guardadas; si requiere
  *                  QR no va a conectar solo y devolverá false).
  * @returns true si la sesión quedó conectada, false si no.
  */
-export async function ensureWhatsAppConnected(timeoutMs = 25_000): Promise<boolean> {
+export async function ensureWhatsAppConnected(timeoutMs = 30_000): Promise<boolean> {
   const companyId = getCompanyId()
   const userId = getOperatorName()
   if (!companyId) return false
@@ -49,9 +59,11 @@ export async function ensureWhatsAppConnected(timeoutMs = 25_000): Promise<boole
   try {
     const s = await apiRequest<StatusResp>(`/whatsapp-web/status?${cq}`)
     if (s.status === 'open') return true
+    // Si requiere QR, no conectará solo: salir rápido.
+    if (s.status === 'qr') return false
   } catch {
-    // Si el backend no responde, no podemos garantizar nada.
-    return false
+    // Si el backend no responde (p. ej. cold start de Render), seguimos: el
+    // start a continuación puede despertarlo.
   }
 
   // 2. Intentar arrancar la sesión (reutiliza credenciales guardadas).
@@ -69,6 +81,8 @@ export async function ensureWhatsAppConnected(timeoutMs = 25_000): Promise<boole
     try {
       const s = await apiRequest<StatusResp>(`/whatsapp-web/status?${cq}`)
       if (s.status === 'open') return true
+      // Si requiere QR, no va a conectar solo: salir para no hacer esperar.
+      if (s.status === 'qr') return false
     } catch {
       // Error transitorio: seguimos intentando hasta el timeout.
     }

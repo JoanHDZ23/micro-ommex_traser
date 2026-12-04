@@ -212,22 +212,9 @@ export function OperationDetailPage() {
         }
       />
 
-      {/* Sincronizar WhatsApp de la empresa (QR) — solo si el root habilitó WhatsApp de Trazabilidad */}
-      {whatsappTrazabilidad && (
-      <Button
-        variant="secondary"
-        fullWidth
-        leftIcon={<MessageCircle className="w-4 h-4" />}
-        onClick={() => setShowWaSync(true)}
-        className="border-[#128c7e] text-[#128c7e] hover:bg-emerald-50"
-      >
-        Sincronizar WhatsApp
-      </Button>
-      )}
-
-      {/* Modal: sincronización de WhatsApp (solo QR, sin ID de grupo) */}
+      {/* Modal: vinculación de WhatsApp (solo QR, sin ID de grupo) */}
       <Modal open={showWaSync} onClose={() => setShowWaSync(false)} z={95}
-        title="Sincronizar WhatsApp" icon={<MessageCircle className="w-4 h-4 text-[#128c7e]" />}>
+        title="Vincular WhatsApp" icon={<MessageCircle className="w-4 h-4 text-[#128c7e]" />}>
         <WhatsAppSync syncOnly />
       </Modal>
 
@@ -503,7 +490,7 @@ function ShareButton({
   // Segundo plano: cierra el modal al instante; el resultado llega como
   // notificación flotante y se puede seguir usando la app mientras tanto.
   // Antes de enviar, asegura que la sesión de WhatsApp esté conectada; si no
-  // se pudo reconectar sola, abre el panel de sincronización para que el usuario
+  // se pudo reconectar sola, abre el panel de vinculación para que el usuario
   // escanee el QR (evita errores y que no se envíen todas las imágenes).
   const sendWhatsApp = async (tos: string[]) => {
     setMsg(null)
@@ -514,9 +501,9 @@ function ShareButton({
       notifyToast(
         'error',
         'WhatsApp no conectado',
-        'Abre la sincronización para vincularlo y poder enviar el registro con todas las fotos.',
+        'No se pudo reconectar la sesión de WhatsApp. Toca para abrir la vinculación y volver a conectar.',
         'whatsapp',
-        { label: 'Abrir sincronización', run: () => { setOpen(false); onRequireSync?.() } },
+        { label: 'Abrir vinculación', run: () => { setOpen(false); onRequireSync?.() } },
       )
       return
     }

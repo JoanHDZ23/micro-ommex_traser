@@ -52,7 +52,7 @@ interface Props {
   onError?: (msg: string) => void
   /**
    * Se invoca si WhatsApp no se pudo conectar automáticamente (requiere QR).
-   * El padre debería abrir el panel de sincronización de WhatsApp.
+   * El padre debería abrir el panel de vinculación de WhatsApp.
    */
   onRequireSync?: () => void
 }
@@ -172,7 +172,7 @@ export function WhatsAppSendButton({
       notifyToast('error', 'No hay destino de WhatsApp', 'Configura un chat en Configuración o escribe un número.', 'whatsapp'); return
     }
     // Asegura que la sesión de WhatsApp esté conectada antes de enviar.
-    // Si no se pudo reconectar sola, avisa y ofrece abrir la sincronización
+    // Si no se pudo reconectar sola, avisa y ofrece abrir la vinculación
     // (así se evita que el envío falle y no se envíen todas las imágenes).
     setConnecting(true)
     const connected = await ensureWhatsAppConnected()
@@ -181,9 +181,9 @@ export function WhatsAppSendButton({
       notifyToast(
         'error',
         'WhatsApp no conectado',
-        'Abre la sincronización para vincularlo y poder enviar el registro con todas las fotos.',
+        'No se pudo reconectar la sesión de WhatsApp. Toca para abrir la vinculación y volver a conectar.',
         'whatsapp',
-        { label: 'Abrir sincronización', run: () => onRequireSync?.() },
+        { label: 'Abrir vinculación', run: () => onRequireSync?.() },
       )
       return
     }

@@ -2489,9 +2489,9 @@ export function WizardPage() {
       notifyToast(
         'error',
         'WhatsApp no conectado',
-        'Abre la sincronización para vincularlo y poder enviar el registro con todas las fotos.',
+        'No se pudo reconectar la sesión de WhatsApp. Toca para abrir la vinculación y volver a conectar.',
         'whatsapp',
-        { label: 'Abrir sincronización', run: () => setShowWaSync(true) },
+        { label: 'Abrir vinculación', run: () => setShowWaSync(true) },
       )
       return
     }
@@ -2730,11 +2730,6 @@ export function WizardPage() {
           {!recordSettings.watermark && (
             <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 border border-white" title="Marca de agua desactivada" />
           )}
-        </button>
-        {/* Sincronizar WhatsApp de la empresa */}
-        <button onClick={() => setShowWaSync(true)} title="Sincronizar WhatsApp"
-          className="w-8 h-8 rounded-full bg-[#128c7e]/10 flex items-center justify-center flex-shrink-0">
-          <MessageCircle className="w-4 h-4 text-[#128c7e]" />
         </button>
         {/* Botón verde Enviar: comparte el registro completo por WhatsApp */}
         <button
@@ -3995,9 +3990,9 @@ export function WizardPage() {
         />
       )}
 
-      {/* Sincronizar WhatsApp de la empresa desde el registro */}
+      {/* Vincular WhatsApp de la empresa desde el registro */}
       <Modal open={showWaSync} onClose={() => setShowWaSync(false)} z={95}
-        title="Sincronizar WhatsApp" icon={<MessageCircle className="w-4 h-4 text-[#128c7e]" />}>
+        title="Vincular WhatsApp" icon={<MessageCircle className="w-4 h-4 text-[#128c7e]" />}>
         <WhatsAppSync syncOnly />
       </Modal>
 
