@@ -10,6 +10,7 @@ import { noteKeyForTrigger, noteScanArrived } from '../lib/trigger-keys'
 import { OfflineBanner } from './OfflineBanner'
 import { UpdateBanner } from './UpdateBanner'
 import { ScanLookupModal } from './ScanLookupModal'
+import { WhatsAppLinkGate } from './WhatsAppLinkGate'
 
 export function Layout() {
   const location = useLocation()
@@ -65,6 +66,8 @@ export function Layout() {
       </button>}
       {/* Lo que lee el escáner fuera de la base de datos: buscar y marcar */}
       {scannerEnabled && <ScanLookupModal />}
+      {/* "Vincula tu WhatsApp" cuando se intenta enviar sin cuenta conectada */}
+      <WhatsAppLinkGate />
     </div>
   )
 }

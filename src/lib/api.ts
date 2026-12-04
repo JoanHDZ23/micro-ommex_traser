@@ -116,6 +116,10 @@ interface ApiOptions {
   /** true cuando la petición la reenvía la cola de sync: evita re-encolarla
    *  (duplicaría el item en cada intento fallido). */
   fromQueue?: boolean
+  /** Timeout propio de esta llamada (ms). */
+  timeoutMs?: number
+  /** Esperas entre reintentos ante fallo de red (vacío = sin reintentos). */
+  retryDelays?: number[]
 }
 
 export async function apiRequest<T>(endpoint: string, options: ApiOptions = {}): Promise<T> {
@@ -156,15 +160,16 @@ export async function apiRequest<T>(endpoint: string, options: ApiOptions = {}):
   // Los envíos por WhatsApp son no idempotentes: un reintento duplicaría el
   // mensaje/las fotos en el chat, así que se da mucho margen y NO se reintentan.
   const isWhatsappSend = WHATSAPP_SEND_PATTERN.test(endpoint)
-  const timeoutMs = isWhatsappSend
+  const timeoutMs = options.timeoutMs ?? (isWhatsappSend
     ? WHATSAPP_SEND_TIMEOUT_MS
     : isUpload
       ? UPLOAD_TIMEOUT_MS
-      : isSearch ? SEARCH_TIMEOUT_MS : REQUEST_TIMEOUT_MS
+      : isSearch ? SEARCH_TIMEOUT_MS : REQUEST_TIMEOUT_MS)
   // Reintentos: los uploads ya tienen su propio backoff en `photo-cache` (un
   // solo intento aquí); las búsquedas reintentan UNA vez para no hacer esperar
   // de más antes de mostrar el aviso de "no se pudo consultar".
-  const retryDelays = isWhatsappSend || isUpload ? [] : isSearch ? RETRY_DELAYS_MS.slice(0, 1) : RETRY_DELAYS_MS
+  const retryDelays = options.retryDelays
+    ?? (isWhatsappSend || isUpload ? [] : isSearch ? RETRY_DELAYS_MS.slice(0, 1) : RETRY_DELAYS_MS)
 
   // Un intento con su propio AbortController: si la red se queda "colgada"
   // (wifi débil), la petición se aborta en vez de esperar indefinidamente.

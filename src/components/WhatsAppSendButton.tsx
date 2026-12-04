@@ -3,6 +3,7 @@ import { Send, Loader2, CheckCircle2 } from 'lucide-react'
 import { apiRequest } from '../lib/api'
 import { notifyToast, runSendInBackground, sendMany } from '../lib/background-send'
 import { getCompanyId } from '../lib/context'
+import { waSend } from '../lib/wa-send'
 import { ensureWhatsAppConnected } from '../lib/ensure-whatsapp-connected'
 import { Modal } from './ui'
 import { EMPTY_PENDING, WaContactsPicker, commitPending, pendingTo, useGroupNames, type PendingContact } from './WaContactsPicker'
@@ -114,7 +115,8 @@ export function WhatsAppSendButton({
    * con el margen amplio configurado en api.ts (y el backend deduplica).
    */
   const sendOnce = async (endpoint: string, body: Record<string, unknown>): Promise<void> => {
-    await apiRequest(endpoint, { method: 'POST', body })
+    // Verifica que el WhatsApp esté conectado y envía como trabajo del servidor.
+    await waSend(endpoint, body)
   }
 
   /** Ejecuta un envío a un chat concreto (o default del backend si to=null). */

@@ -4,6 +4,7 @@
  */
 import { apiRequest } from './api'
 import { runSendInBackground, sendMany } from './background-send'
+import { waSend } from './wa-send'
 
 type OperationSendResult = {
   message?: string; partial?: boolean; sent?: number; failedParts?: number
@@ -28,9 +29,8 @@ export function sendOperationWhatsAppInBackground(trackingCode: string, tos: str
       return sendMany(
         targets,
         async (to) => {
-          const r = await apiRequest<OperationSendResult>('/whatsapp-web/send-operation', {
-            method: 'POST',
-            body: { trackingCode, ...(to ? { to } : {}), ...(headerFields ? { headerFields } : {}) },
+          const r = await waSend<OperationSendResult>('/whatsapp-web/send-operation', {
+            trackingCode, ...(to ? { to } : {}), ...(headerFields ? { headerFields } : {}),
           })
           if (typeof r?.photosTotal === 'number') photos = `${r.photosSent ?? 0} de ${r.photosTotal} foto(s)`
           const lack = (r?.shortfalls ?? []).filter((s) => s.missing > 0)

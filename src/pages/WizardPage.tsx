@@ -32,6 +32,7 @@ import { BarcodeScanner } from '../components/BarcodeScanner'
 import { SCAN_PRIORITY, useHardwareScanner } from '../lib/hardware-scanner'
 import { runSendInBackground, sendMany, notifyToast } from '../lib/background-send'
 import { sendOperationEmailInBackground, sendOperationWhatsAppInBackground } from '../lib/operation-share'
+import { waSend } from '../lib/wa-send'
 import { ensureWhatsAppConnected } from '../lib/ensure-whatsapp-connected'
 import type { PhotoRecord } from '../lib/api'
 import { useTracerFeatures } from '../lib/tracer-features'
@@ -660,11 +661,11 @@ export function WizardPage() {
       chats: jobs.map((j) => j.to),
       run: () => sendMany(jobs, async ({ to, part }) => {
         if (part.kind === 'header') {
-          await apiRequest('/whatsapp-web/send-operation', { method: 'POST', body: { trackingCode: tc, to, headerFields: fields, headerOnly: true } })
+          await waSend('/whatsapp-web/send-operation', { trackingCode: tc, to, headerFields: fields, headerOnly: true })
         } else if (part.kind === 'generalPhotos') {
-          if (generalIdx.length) await apiRequest('/whatsapp-web/send-photo-group', { method: 'POST', body: { trackingCode: tc, photoIndices: generalIdx, to } })
+          if (generalIdx.length) await waSend('/whatsapp-web/send-photo-group', { trackingCode: tc, photoIndices: generalIdx, to })
         } else if (part.kind === 'product' && part.productCode) {
-          await apiRequest('/whatsapp-web/send-product', { method: 'POST', body: { trackingCode: tc, productCode: part.productCode, to } })
+          await waSend('/whatsapp-web/send-product', { trackingCode: tc, productCode: part.productCode, to })
         }
       }, (ok) => `${ok} envío(s)`),
     })
@@ -2427,7 +2428,7 @@ export function WizardPage() {
       key: `wa:selected:${tc}:${codes.join(',')}:${targets.join(',')}`,
       chats: targets,
       run: () => sendMany(jobs, async ({ to, code }) => {
-        await apiRequest('/whatsapp-web/send-product', { method: 'POST', body: { trackingCode: tc, productCode: code, ...(to ? { to } : {}) } })
+        await waSend('/whatsapp-web/send-product', { trackingCode: tc, productCode: code, ...(to ? { to } : {}) })
       }, (ok) => `${ok} envío(s)`),
     })
   }

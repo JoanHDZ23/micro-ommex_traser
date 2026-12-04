@@ -18,7 +18,7 @@ type LinkMode = 'qr' | 'pairing'
  * El envío de los registros se hace desde la vista de compartir (SharePage),
  * no desde aquí.
  */
-export function WhatsAppSync({ syncOnly = false }: { syncOnly?: boolean } = {}) {
+export function WhatsAppSync({ syncOnly = false, onStatus }: { syncOnly?: boolean; onStatus?: (s: WaStatus) => void } = {}) {
   const companyId = getCompanyId() || 'demo'
   // La sesión de WhatsApp es POR USUARIO dentro de la compañía: cada persona
   // vincula y usa su propio número.
@@ -46,6 +46,9 @@ export function WhatsAppSync({ syncOnly = false }: { syncOnly?: boolean } = {}) 
   const [groupLink, setGroupLink] = useState('')
   const [resolvingGroup, setResolvingGroup] = useState(false)
   const [groupMsg, setGroupMsg] = useState<string | null>(null)
+
+  // Avisa a quien lo use (p. ej. el aviso "Vincula tu WhatsApp" antes de enviar).
+  useEffect(() => { onStatus?.(status) }, [status, onStatus])
 
   const stopPolling = () => { if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null } }
   // Poll continuo del estado mientras el componente está montado: refleja
