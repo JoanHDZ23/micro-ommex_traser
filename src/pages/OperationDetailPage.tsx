@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Calendar, Camera, CheckCircle2, Clock, Edit3, ExternalLink, FileText, Mail, MapPin, MessageCircle, MessageSquare, Mic, Package, Send, Share2, ShieldCheck, Trash2, User, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Calendar, Camera, CheckCircle2, Clock, Edit3, ExternalLink, FileText, Mail, MapPin, MessageCircle, MessageSquare, Mic, Package, RefreshCw, Send, Share2, ShieldCheck, Trash2, User, X } from 'lucide-react'
 import { apiRequest, type Operation, type PhotoRecord } from '../lib/api'
 import { sendOperationEmailInBackground, sendOperationWhatsAppInBackground } from '../lib/operation-share'
 import { notifyToast } from '../lib/background-send'
+import { ensureWhatsAppConnected } from '../lib/ensure-whatsapp-connected'
 import { operationTypeLabel } from '../lib/constants'
 import { getCompanyId } from '../lib/context'
 import { GuideModal, type GuideStep } from '../components/GuideModal'
@@ -200,6 +201,16 @@ export function OperationDetailPage() {
         </Button>
       )}
 
+      {/* Fila de acciones rápidas: WhatsApp · Compartir · Verificar fotos */}
+      <ShareButton
+        trackingCode={operation.trackingCode}
+        companyId={operation.companyId}
+        whatsappEnabled={whatsappTrazabilidad}
+        onRequireSync={() => setShowWaSync(true)}
+        verifyButton={
+          <VerifyPhotosButton trackingCode={operation.trackingCode} />
+        }
+      />
 
       {/* Sincronizar WhatsApp de la empresa (QR) — solo si el root habilitó WhatsApp de Trazabilidad */}
       {whatsappTrazabilidad && (
@@ -213,9 +224,6 @@ export function OperationDetailPage() {
         Sincronizar WhatsApp
       </Button>
       )}
-
-      {/* Compartir: WhatsApp (con selección de chats si hay varios) o correo */}
-      <ShareButton trackingCode={operation.trackingCode} companyId={operation.companyId} whatsappEnabled={whatsappTrazabilidad} />
 
       {/* Modal: sincronización de WhatsApp (solo QR, sin ID de grupo) */}
       <Modal open={showWaSync} onClose={() => setShowWaSync(false)} z={95}
@@ -240,10 +248,6 @@ export function OperationDetailPage() {
           Editar registro (volver a En proceso)
         </Button>
       )}
-
-      {/* Delete button */}
-      {/* Verificar integridad de las fotos (detecta subidas que fallaron) */}
-      <VerifyPhotosButton trackingCode={operation.trackingCode} />
 
       {/* Acción destructiva separada del resto */}
       <div className="pt-2 mt-1 border-t border-gray-100">
@@ -446,19 +450,34 @@ function PhotoCard({ photo, onClick, useCommentAsTitle }: { photo: PhotoRecord; 
  * - Correo: envía al/los correo(s) configurados en Ajustes.
  */
 type WaDest = { id: string; label: string; to: string }
-function ShareButton({ trackingCode, companyId, whatsappEnabled = true }: { trackingCode: string; companyId?: string; whatsappEnabled?: boolean }) {
+function ShareButton({
+  trackingCode,
+  companyId,
+  whatsappEnabled = true,
+  onRequireSync,
+  verifyButton,
+}: {
+  trackingCode: string
+  companyId?: string
+  whatsappEnabled?: boolean
+  /** Se invoca si WhatsApp no se pudo conectar automáticamente (requiere QR). */
+  onRequireSync?: () => void
+  /** Tercer botón opcional en la fila de acciones (p. ej. "Verificar fotos"). */
+  verifyButton?: React.ReactNode
+}) {
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState<'channel' | 'whatsapp'>('channel')
   const [msg, setMsg] = useState<string | null>(null)
   const [dests, setDests] = useState<WaDest[]>([])
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [emailTo, setEmailTo] = useState('')
+  const [connecting, setConnecting] = useState(false)
   // Contacto escrito sin pulsar "Agregar" (también se envía).
   const [pending, setPending] = useState<PendingContact>(EMPTY_PENDING)
   const groupNames = useGroupNames(companyId ?? '', open && step === 'whatsapp')
 
-  const openModal = async () => {
-    setOpen(true); setStep('channel'); setMsg(null); setSelected(new Set()); setPending(EMPTY_PENDING)
+  const openModal = async (initialStep: 'channel' | 'whatsapp' = 'channel') => {
+    setOpen(true); setStep(initialStep); setMsg(null); setSelected(new Set()); setPending(EMPTY_PENDING)
     if (companyId) {
       try {
         const r = await apiRequest<{ destinations?: WaDest[]; whatsappTo?: string }>(
@@ -467,6 +486,7 @@ function ShareButton({ trackingCode, companyId, whatsappEnabled = true }: { trac
         const list = (r.destinations ?? []).filter((d) => d?.to)
         if (list.length === 0 && r.whatsappTo) list.push({ id: 'legacy', label: 'Chat configurado', to: r.whatsappTo })
         setDests(list)
+        if (initialStep === 'whatsapp') setSelected(new Set(list.map((d) => d.to)))
       } catch { setDests([]) }
       try {
         const e = await apiRequest<{ emailTo: string }>(`/settings/email?companyId=${encodeURIComponent(companyId)}`)
@@ -475,11 +495,31 @@ function ShareButton({ trackingCode, companyId, whatsappEnabled = true }: { trac
     }
   }
 
+  // Atajo: abre directamente el selector de chats de WhatsApp (sin pasar por
+  // el paso de elegir canal). Usado por el botón rápido "WhatsApp".
+  const openWhatsAppDirect = () => { void openModal('whatsapp') }
+
   // Envía a WhatsApp. `tos`: lista de destinos; si está vacía, usa el default del backend.
   // Segundo plano: cierra el modal al instante; el resultado llega como
   // notificación flotante y se puede seguir usando la app mientras tanto.
-  const sendWhatsApp = (tos: string[]) => {
+  // Antes de enviar, asegura que la sesión de WhatsApp esté conectada; si no
+  // se pudo reconectar sola, abre el panel de sincronización para que el usuario
+  // escanee el QR (evita errores y que no se envíen todas las imágenes).
+  const sendWhatsApp = async (tos: string[]) => {
     setMsg(null)
+    setConnecting(true)
+    const connected = await ensureWhatsAppConnected()
+    setConnecting(false)
+    if (!connected) {
+      notifyToast(
+        'error',
+        'WhatsApp no conectado',
+        'Abre la sincronización para vincularlo y poder enviar el registro con todas las fotos.',
+        'whatsapp',
+        { label: 'Abrir sincronización', run: () => { setOpen(false); onRequireSync?.() } },
+      )
+      return
+    }
     setOpen(false)
     sendOperationWhatsAppInBackground(trackingCode, tos)
   }
@@ -514,14 +554,27 @@ function ShareButton({ trackingCode, companyId, whatsappEnabled = true }: { trac
 
   return (
     <div className="space-y-2">
-      <Button
-        onClick={() => void openModal()}
-        fullWidth
-        leftIcon={<Share2 className="w-4 h-4" />}
-        className="bg-[#128c7e] hover:bg-[#0f7a6d] text-white active:scale-[0.98] shadow-sm"
-      >
-        Enviar / Compartir
-      </Button>
+      <div className={`grid gap-2 ${whatsappEnabled && verifyButton ? 'grid-cols-3' : whatsappEnabled || verifyButton ? 'grid-cols-2' : 'grid-cols-1'}`}>
+        {/* Botón rápido de WhatsApp: abre directamente el selector de chats. */}
+        {whatsappEnabled && (
+          <button
+            onClick={openWhatsAppDirect}
+            disabled={connecting}
+            className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-[#128c7e]/20 bg-[#128c7e]/5 text-[#128c7e] text-sm font-semibold hover:bg-[#128c7e]/10 active:scale-[0.98] transition-colors disabled:opacity-50"
+          >
+            {connecting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <MessageCircle className="w-4 h-4" />}
+            WhatsApp
+          </button>
+        )}
+        <button
+          onClick={() => void openModal()}
+          className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-gray-200 bg-white text-gray-700 text-sm font-semibold hover:bg-gray-50 active:scale-[0.98] transition-colors"
+        >
+          <Share2 className="w-4 h-4" />
+          Compartir
+        </button>
+        {verifyButton}
+      </div>
       {msg && (
         <div className={`p-2.5 rounded-lg text-xs text-center ${msg.startsWith('✓') ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
           {msg}
@@ -544,14 +597,14 @@ function ShareButton({ trackingCode, companyId, whatsappEnabled = true }: { trac
               <div className="p-4 space-y-2">
                 <p className="text-xs text-gray-500 mb-1">¿Por dónde quieres enviar el registro?</p>
                 {whatsappEnabled && (
-                <button onClick={() => onPickWhatsApp()}
+                <button onClick={() => onPickWhatsApp()} disabled={connecting}
                   className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:border-[#128c7e] hover:bg-emerald-50 transition-colors disabled:opacity-50">
                   <div className="w-10 h-10 rounded-full bg-[#128c7e]/10 flex items-center justify-center flex-shrink-0">
-                    <MessageCircle className="w-5 h-5 text-[#128c7e]" />
+                    {connecting ? <RefreshCw className="w-5 h-5 text-[#128c7e] animate-spin" /> : <MessageCircle className="w-5 h-5 text-[#128c7e]" />}
                   </div>
                   <div className="text-left">
                     <p className="text-sm font-semibold text-gray-800">WhatsApp</p>
-                    <p className="text-[11px] text-gray-400">{dests.length ? `${dests.length} chat(s) guardado(s) o un contacto` : 'Elige un contacto o escribe un número'}</p>
+                    <p className="text-[11px] text-gray-400">{connecting ? 'Conectando WhatsApp…' : dests.length ? `${dests.length} chat(s) guardado(s) o un contacto` : 'Elige un contacto o escribe un número'}</p>
                   </div>
                 </button>
                 )}

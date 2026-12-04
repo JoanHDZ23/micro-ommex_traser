@@ -30,8 +30,9 @@ import { GuideModal, type GuideStep } from '../components/GuideModal'
 import { compressImageToBase64 } from '../lib/image-compress'
 import { BarcodeScanner } from '../components/BarcodeScanner'
 import { SCAN_PRIORITY, useHardwareScanner } from '../lib/hardware-scanner'
-import { runSendInBackground, sendMany } from '../lib/background-send'
+import { runSendInBackground, sendMany, notifyToast } from '../lib/background-send'
 import { sendOperationEmailInBackground, sendOperationWhatsAppInBackground } from '../lib/operation-share'
+import { ensureWhatsAppConnected } from '../lib/ensure-whatsapp-connected'
 import type { PhotoRecord } from '../lib/api'
 import { useTracerFeatures } from '../lib/tracer-features'
 import { OPERATION_UPDATED_EVENT } from '../lib/scan-lookup'
@@ -2481,6 +2482,19 @@ export function WizardPage() {
   // Envía el registro completo por WhatsApp (manual, para registros ya completados).
   const handleShareOperation = async () => {
     if (!trackingCode) return
+    // Antes de enviar, asegura que la sesión de WhatsApp esté conectada para
+    // evitar errores y que no se envíen todas las imágenes.
+    const connected = await ensureWhatsAppConnected()
+    if (!connected) {
+      notifyToast(
+        'error',
+        'WhatsApp no conectado',
+        'Abre la sincronización para vincularlo y poder enviar el registro con todas las fotos.',
+        'whatsapp',
+        { label: 'Abrir sincronización', run: () => setShowWaSync(true) },
+      )
+      return
+    }
     const tos = await pickDestinations()
     if (tos === null) return // el usuario canceló el selector
     sendOperationWhatsAppInBackground(trackingCode, tos ?? [], [...headerFields])
@@ -2722,6 +2736,14 @@ export function WizardPage() {
           className="w-8 h-8 rounded-full bg-[#128c7e]/10 flex items-center justify-center flex-shrink-0">
           <MessageCircle className="w-4 h-4 text-[#128c7e]" />
         </button>
+        {/* Botón verde Enviar: comparte el registro completo por WhatsApp */}
+        <button
+          onClick={() => void handleShareOperation()}
+          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#128c7e] text-white text-sm font-semibold shadow-sm hover:bg-[#0f7a6d] active:scale-[0.98] transition-colors flex-shrink-0"
+        >
+          <Send className="w-4 h-4" />
+          Enviar
+        </button>
         {isCompleted ? (
           <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-medium"
             title={operation.completedAt ? `Finalizado el ${new Date(operation.completedAt).toLocaleString('es-CO')}` : undefined}>
@@ -2757,6 +2779,7 @@ export function WizardPage() {
                 productCodes: Array.from(selectedProducts),
               }}
               onSent={exitSelectMode}
+              onRequireSync={() => setShowWaSync(true)}
               title="Enviar seleccionados por WhatsApp"
               className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold"
             >
@@ -3032,6 +3055,7 @@ export function WizardPage() {
                               <WhatsAppSendButton
                                 target={{ kind: 'photo', trackingCode, photoIndex: i }}
                                 onResult={setFeedback}
+                                onRequireSync={() => setShowWaSync(true)}
                                 title={photo.fileId === 'note' ? 'Enviar mensaje por WhatsApp' : 'Enviar por WhatsApp'}
                                 className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#128c7e]/10 text-[#128c7e] text-[10px] font-semibold hover:bg-[#128c7e]/20 transition-colors disabled:opacity-50"
                               >
@@ -3141,6 +3165,7 @@ export function WizardPage() {
                               <WhatsAppSendButton
                                 target={{ kind: 'album', trackingCode, photoIndices: group.map((g) => g.idx) }}
                                 onResult={setFeedback}
+                                onRequireSync={() => setShowWaSync(true)}
                                 className="ml-auto flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#128c7e] text-white text-[11px] font-semibold hover:bg-[#0f7a6d] disabled:opacity-50"
                               >
                                 Enviar
@@ -3356,6 +3381,7 @@ export function WizardPage() {
                         <WhatsAppSendButton
                           target={{ kind: 'product', trackingCode, productCode: product.productCode }}
                           onResult={setFeedback}
+                          onRequireSync={() => setShowWaSync(true)}
                           title="Enviar este producto por WhatsApp"
                           className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium text-white bg-[#128c7e] hover:bg-[#0f7a6e] disabled:opacity-50"
                         >
@@ -3672,7 +3698,7 @@ export function WizardPage() {
                   if (pending) { setTrayMessage((prev) => (prev ? prev : pending)); setChatMessage('') }
                   void addImageFilesToTray(imageFiles)
                 }}
-                placeholder="Escribe un comentario... (o pega una imagen)"
+                placeholder="Escribe nota o pega imagen…"
                 rows={1}
                 className="flex-1 bg-transparent text-gray-800 text-sm placeholder:text-gray-400 resize-none outline-none max-h-[100px]"
                 style={{ height: 'auto' }}
@@ -3714,12 +3740,16 @@ export function WizardPage() {
                 void addImageFilesToTray(files)
               }} />
           </div>
-          {/* Quick actions */}
+          {/* Quick actions: Escanear + Guardar/Completar */}
           {(operation.photos.length > 0 || lbProducts.length > 0) && (
-            <div className="flex items-center justify-end mt-2 gap-2">
+            <div className="flex items-center justify-stretch mt-2 gap-2">
+              <button onClick={() => setShowScanner(true)}
+                className="flex-1 py-2.5 rounded-xl border border-gray-200 bg-white text-gray-700 text-sm font-semibold flex items-center justify-center gap-1.5 hover:bg-gray-50 active:scale-[0.98] transition-colors">
+                <QrCode className="w-4 h-4" /> Escanear
+              </button>
               <button onClick={() => void handleFinalize()} disabled={uploading}
-                className="px-4 py-1.5 rounded-full bg-[var(--color-primary)] text-white text-[11px] font-medium flex items-center gap-1.5 disabled:opacity-50">
-                <CheckCircle2 className="w-3.5 h-3.5" /> {wasCompleted ? 'Guardar' : 'Completar'} ({operation.photos.length + lbProducts.reduce((s, p) => s + p.photos.length, 0)} fotos)
+                className="flex-1 py-2.5 rounded-xl bg-[var(--color-primary)] text-white text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition-colors">
+                <CheckCircle2 className="w-4 h-4" /> {wasCompleted ? 'Guardar' : 'Completar'} ({operation.photos.length + lbProducts.reduce((s, p) => s + p.photos.length, 0)} fotos)
               </button>
             </div>
           )}

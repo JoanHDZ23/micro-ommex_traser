@@ -3,6 +3,7 @@ import { Send, Loader2, CheckCircle2 } from 'lucide-react'
 import { apiRequest } from '../lib/api'
 import { notifyToast, runSendInBackground, sendMany } from '../lib/background-send'
 import { getCompanyId } from '../lib/context'
+import { ensureWhatsAppConnected } from '../lib/ensure-whatsapp-connected'
 import { Modal } from './ui'
 import { EMPTY_PENDING, WaContactsPicker, commitPending, pendingTo, useGroupNames, type PendingContact } from './WaContactsPicker'
 import { chatLabel, formatPhone, isGroupJid } from '../lib/wa-contacts'
@@ -49,13 +50,20 @@ interface Props {
   onSuccess?: (msg: string) => void
   /** Se llama con el mensaje final cuando no hubo éxitos. */
   onError?: (msg: string) => void
+  /**
+   * Se invoca si WhatsApp no se pudo conectar automáticamente (requiere QR).
+   * El padre debería abrir el panel de sincronización de WhatsApp.
+   */
+  onRequireSync?: () => void
 }
 
 export function WhatsAppSendButton({
-  target, children, className, title, disabled, onSent, onSuccess, onError,
+  target, children, className, title, disabled, onSent, onSuccess, onError, onRequireSync,
 }: Props) {
   // Solo mientras se cargan los chats (el envío en sí corre en segundo plano).
   const [picking, setPicking] = useState(false)
+  // Mientras se asegura la conexión de WhatsApp antes de enviar.
+  const [connecting, setConnecting] = useState(false)
   // Selector de destino(s).
   const [modal, setModal] = useState<{ open: boolean; options: WaDest[]; resolve: ((tos: string[] | null) => void) | null }>(
     { open: false, options: [], resolve: null },
@@ -153,7 +161,7 @@ export function WhatsAppSendButton({
   }
 
   const handleClick = async () => {
-    if (picking) return
+    if (picking || connecting) return
     let tos: string[] | null | undefined
     setPicking(true)
     try { tos = await pickDestinations() } catch {
@@ -162,6 +170,22 @@ export function WhatsAppSendButton({
     if (tos === null) return // canceló
     if (tos !== undefined && tos.length === 0) {
       notifyToast('error', 'No hay destino de WhatsApp', 'Configura un chat en Configuración o escribe un número.', 'whatsapp'); return
+    }
+    // Asegura que la sesión de WhatsApp esté conectada antes de enviar.
+    // Si no se pudo reconectar sola, avisa y ofrece abrir la sincronización
+    // (así se evita que el envío falle y no se envíen todas las imágenes).
+    setConnecting(true)
+    const connected = await ensureWhatsAppConnected()
+    setConnecting(false)
+    if (!connected) {
+      notifyToast(
+        'error',
+        'WhatsApp no conectado',
+        'Abre la sincronización para vincularlo y poder enviar el registro con todas las fotos.',
+        'whatsapp',
+        { label: 'Abrir sincronización', run: () => onRequireSync?.() },
+      )
+      return
     }
     const targets = tos && tos.length ? tos : [null]
     // Se captura el destino AHORA: si la pantalla cambia, el envío no se altera.
@@ -193,12 +217,12 @@ export function WhatsAppSendButton({
       <button
         type="button"
         onClick={() => void handleClick()}
-        disabled={disabled || picking}
+        disabled={disabled || picking || connecting}
         title={title ?? 'Enviar por WhatsApp'}
         className={className ?? 'flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#128c7e] text-white text-[11px] font-semibold hover:bg-[#0f7a6d] disabled:opacity-50'}
       >
-        {picking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-        {children ?? 'Enviar'}
+        {picking || connecting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+        {children ?? (connecting ? 'Conectando…' : 'Enviar')}
       </button>
 
       {/* Selector de chats destino */}
