@@ -4,6 +4,7 @@ import { apiRequest } from '../lib/api'
 import { notifyToast, runSendInBackground, sendMany } from '../lib/background-send'
 import { getCompanyId } from '../lib/context'
 import { waSend } from '../lib/wa-send'
+import { missingAction, waSendTracked, type MissingSink } from '../lib/wa-retry'
 import { ensureWhatsAppConnected } from '../lib/ensure-whatsapp-connected'
 import { Modal } from './ui'
 import { EMPTY_PENDING, WaContactsPicker, commitPending, pendingTo, useGroupNames, type PendingContact } from './WaContactsPicker'
@@ -120,12 +121,13 @@ export function WhatsAppSendButton({
   }
 
   /** Ejecuta un envío a un chat concreto (o default del backend si to=null). */
-  const sendOne = async (to: string | null, t: SendTarget): Promise<void> => {
+  const sendOne = async (to: string | null, t: SendTarget, sink: MissingSink): Promise<{ partial?: boolean } | void> => {
     const toBody = to ? { to } : {}
     if (t.kind === 'product') {
-      await sendOnce('/whatsapp-web/send-product', { trackingCode: t.trackingCode, productCode: t.productCode, ...toBody })
+      // Anota las fotos que no llegaron para ofrecer "Reenviar faltantes".
+      return waSendTracked<{ partial?: boolean }>('/whatsapp-web/send-product', { trackingCode: t.trackingCode, productCode: t.productCode, ...toBody }, to, sink)
     } else if (t.kind === 'album') {
-      await sendOnce('/whatsapp-web/send-photo-group', { trackingCode: t.trackingCode, photoIndices: t.photoIndices, ...toBody })
+      return waSendTracked<{ partial?: boolean }>('/whatsapp-web/send-photo-group', { trackingCode: t.trackingCode, photoIndices: t.photoIndices, ...toBody }, to, sink)
     } else if (t.kind === 'photos') {
       for (const idx of t.photoIndices) {
         await sendOnce('/whatsapp-web/send-photo', { trackingCode: t.trackingCode, photoIndex: idx, ...toBody })
@@ -199,7 +201,11 @@ export function WhatsAppSendButton({
       channel: 'whatsapp',
       label,
       key: `wa:${t.trackingCode}:${targetKey(t)}:${targets.join(',')}`,
-      run: () => sendMany(targets, (to) => sendOne(to, t), (ok) => `${ok} chat(s)`),
+      run: async () => {
+        const sink: MissingSink = []
+        const out = await sendMany(targets, (to) => sendOne(to, t, sink), (ok) => `${ok} chat(s)`)
+        return { ...out, action: missingAction(t.trackingCode, sink) }
+      },
       chats: targets,
       // El resultado se muestra en la notificación flotante; los callbacks
       // quedan para quien necesite reaccionar (no se repite el mensaje).

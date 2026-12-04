@@ -8,7 +8,8 @@ export type WaStatus = 'disconnected' | 'connecting' | 'qr' | 'open'
 
 export interface JobView {
   jobId?: string
-  state?: 'running' | 'done' | 'error'
+  /** 'queued' = lo hará el otro servidor (el que tiene WhatsApp conectado). */
+  state?: 'queued' | 'running' | 'done' | 'error'
   httpStatus?: number
   result?: unknown
 }
@@ -26,9 +27,12 @@ export interface JobDeps {
 
 /** Error de envío con el código HTTP del servidor (si lo hubo). */
 export class WaSendError extends Error {
-  constructor(message: string, readonly httpStatus?: number) {
+  /** Respuesta del servidor (p. ej. `missing`: fotos que faltaron por reenviar). */
+  readonly result?: unknown
+  constructor(message: string, readonly httpStatus?: number, result?: unknown) {
     super(message)
     this.name = 'WaSendError'
+    this.result = result
   }
 }
 
@@ -73,7 +77,7 @@ export async function runWaJob<T>(deps: JobDeps): Promise<T> {
     }
     notFound = 0
     if (view.state === 'done') return view.result as T
-    if (view.state === 'error') throw new WaSendError(messageOf(view.result, `Error ${view.httpStatus ?? ''}`.trim()), view.httpStatus)
+    if (view.state === 'error') throw new WaSendError(messageOf(view.result, `Error ${view.httpStatus ?? ''}`.trim()), view.httpStatus, view.result)
   }
   throw new WaSendError('El envío está tardando más de lo normal. Revisa el chat de WhatsApp antes de reenviar.')
 }

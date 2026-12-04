@@ -35,6 +35,8 @@ export interface SendOutcome {
   /** 'partial' = parte se envió y parte falló. */
   status: 'success' | 'partial' | 'error'
   message: string
+  /** Botón en el aviso del resultado (p. ej. "Reenviar fotos faltantes"). */
+  action?: { label: string; run: () => void }
 }
 
 let toasts: SendToast[] = []
@@ -236,13 +238,16 @@ export function runSendInBackground(opts: BackgroundSendOptions): boolean {
     }
     pendingKeys.delete(pendingKey); leaveQueue(id)
     syncUnloadGuard()
+    const action = outcome.action
     if (outcome.status === 'success') {
-      update(id, { kind: 'success', title: `Enviado por ${via}`, detail: `${label} · ${outcome.message}` })
+      update(id, { kind: 'success', title: `Enviado por ${via}`, detail: `${label} · ${outcome.message}`, action })
     } else if (outcome.status === 'partial') {
-      update(id, { kind: 'partial', title: `Envío incompleto por ${via}`, detail: `${label} · ${outcome.message}` })
+      update(id, { kind: 'partial', title: `Envío incompleto por ${via}`, detail: `${label} · ${outcome.message}`, action })
     } else {
-      update(id, { kind: 'error', title: `Error al enviar por ${via}`, detail: `${label} · ${outcome.message}` })
+      update(id, { kind: 'error', title: `Error al enviar por ${via}`, detail: `${label} · ${outcome.message}`, action })
     }
+    // Con botón (p. ej. "Reenviar faltantes") el aviso no se cierra solo.
+    if (action) { const tm = timers.get(id); if (tm) clearTimeout(tm); timers.delete(id) }
     try { navigator.vibrate?.(outcome.status === 'error' ? [60, 60, 60] : 40) } catch { /* sin vibración */ }
     try { onDone?.(outcome) } catch { /* la pantalla ya no existe */ }
   })()

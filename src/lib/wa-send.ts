@@ -91,7 +91,7 @@ export async function waSend<T = unknown>(endpoint: string, body: Record<string,
     if (err instanceof WaSendError && /Envío cancelado/.test(msg)) throw err
     if (looksDisconnected(msg)) {
       invalidateWhatsAppReady()
-      throw new WaSendError('Tu WhatsApp se desconectó. Vuelve a enviar para vincularlo de nuevo.')
+      throw new WaSendError('Tu WhatsApp se desconectó. Vuelve a enviar para vincularlo de nuevo.', (err as WaSendError).httpStatus, (err as WaSendError).result)
     }
     if (err instanceof NetworkError) {
       throw new WaSendError('Sin señal al iniciar el envío. Revisa tu conexión e intenta de nuevo.')

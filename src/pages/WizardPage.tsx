@@ -33,6 +33,7 @@ import { SCAN_PRIORITY, useHardwareScanner } from '../lib/hardware-scanner'
 import { runSendInBackground, sendMany, notifyToast } from '../lib/background-send'
 import { sendOperationEmailInBackground, sendOperationWhatsAppInBackground } from '../lib/operation-share'
 import { waSend } from '../lib/wa-send'
+import { missingAction, waSendTracked, type MissingSink } from '../lib/wa-retry'
 import { ensureWhatsAppConnected } from '../lib/ensure-whatsapp-connected'
 import type { PhotoRecord } from '../lib/api'
 import { useTracerFeatures } from '../lib/tracer-features'
@@ -659,15 +660,19 @@ export function WizardPage() {
       label: `Registro ${tc}`,
       key: `wa:matrix:${tc}:${[...matrixSel].sort().join(',')}`,
       chats: jobs.map((j) => j.to),
-      run: () => sendMany(jobs, async ({ to, part }) => {
-        if (part.kind === 'header') {
-          await waSend('/whatsapp-web/send-operation', { trackingCode: tc, to, headerFields: fields, headerOnly: true })
-        } else if (part.kind === 'generalPhotos') {
-          if (generalIdx.length) await waSend('/whatsapp-web/send-photo-group', { trackingCode: tc, photoIndices: generalIdx, to })
-        } else if (part.kind === 'product' && part.productCode) {
-          await waSend('/whatsapp-web/send-product', { trackingCode: tc, productCode: part.productCode, to })
-        }
-      }, (ok) => `${ok} envío(s)`),
+      run: async () => {
+        const sink: MissingSink = []
+        const out = await sendMany(jobs, async ({ to, part }) => {
+          if (part.kind === 'header') {
+            await waSend('/whatsapp-web/send-operation', { trackingCode: tc, to, headerFields: fields, headerOnly: true })
+          } else if (part.kind === 'generalPhotos') {
+            if (generalIdx.length) return waSendTracked<{ partial?: boolean }>('/whatsapp-web/send-photo-group', { trackingCode: tc, photoIndices: generalIdx, to }, to, sink)
+          } else if (part.kind === 'product' && part.productCode) {
+            return waSendTracked<{ partial?: boolean }>('/whatsapp-web/send-product', { trackingCode: tc, productCode: part.productCode, to }, to, sink)
+          }
+        }, (ok) => `${ok} envío(s)`)
+        return { ...out, action: missingAction(tc, sink) }
+      },
     })
   }
 
@@ -2427,9 +2432,13 @@ export function WizardPage() {
       label: `${codes.length} producto(s) de ${tc}`,
       key: `wa:selected:${tc}:${codes.join(',')}:${targets.join(',')}`,
       chats: targets,
-      run: () => sendMany(jobs, async ({ to, code }) => {
-        await waSend('/whatsapp-web/send-product', { trackingCode: tc, productCode: code, ...(to ? { to } : {}) })
-      }, (ok) => `${ok} envío(s)`),
+      run: async () => {
+        const sink: MissingSink = []
+        const out = await sendMany(jobs, async ({ to, code }) => {
+          return waSendTracked<{ partial?: boolean }>('/whatsapp-web/send-product', { trackingCode: tc, productCode: code, ...(to ? { to } : {}) }, to ?? null, sink)
+        }, (ok) => `${ok} envío(s)`)
+        return { ...out, action: missingAction(tc, sink) }
+      },
     })
   }
 
