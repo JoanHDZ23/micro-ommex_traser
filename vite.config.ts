@@ -56,9 +56,21 @@ export default defineConfig({
             // Tampoco tablas (/sheets) ni marcas (/received): con el servidor
             // lento (>8 s) el SW devolvía una copia VIEJA y la descarga salía
             // sin los últimos cambios. La app ya guarda su propia copia offline.
+            //
+            // EXCLUSIÓN CRÍTICA: envíos de WhatsApp (/whatsapp-web/send*) y
+            // subidas de fotos (upload-batch, photo-batch, /photo) son POST
+            // LARGOS (pueden durar 30-120 s enviando muchas imágenes). El
+            // `networkTimeoutSeconds: 8` del SW los cortaba: al no haber
+            // respuesta en 8s, el SW intentaba caché (miss para POST) y
+            // devolvía un error de red ("Sin conexión a internet") aunque el
+            // servidor SÍ estaba procesando el envío. Estos endpoints pasan
+            // DIRECTO a la red, con su timeout propio en api.ts (900s WhatsApp,
+            // 180s fotos).
             urlPattern: ({ url }) =>
               !url.pathname.endsWith('/health') &&
-              !/\/(sheets|received)(\/|$)/.test(url.pathname) && (
+              !/\/(sheets|received)(\/|$)/.test(url.pathname) &&
+              !/\/whatsapp-web\/send/.test(url.pathname) &&
+              !/(upload-batch|photo-batch|\/photo(\?|$))/.test(url.pathname) && (
                 url.pathname.startsWith('/api') ||
                 url.hostname === 'ommex-backend.onrender.com' ||
                 url.hostname === 'ommex-backend-2ea0.onrender.com'
