@@ -7,7 +7,7 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { SendToasts } from './components/SendToasts'
 import { invalidateTracerFeaturesCache } from './lib/tracer-features'
 import { apiRequest } from './lib/api'
-import { getCompanyId, hasIdentity } from './lib/context'
+import { getCompanyId, getOperatorName, hasIdentity } from './lib/context'
 import { hydrateDbSettings } from './lib/db-settings'
 import { isAllowedHostOrigin } from './lib/host-bridge'
 
@@ -124,7 +124,10 @@ export default function App() {
     if (window.location.pathname.startsWith('/share/')) return
     const companyId = getCompanyId()
     if (!companyId) return
-    void apiRequest('/whatsapp-web/start', { method: 'POST', body: { companyId } })
+    // Reconecta la sesión del USUARIO (la que vinculó en Configuración), no una
+    // de empresa sin vincular. resumeOnly: si no está vinculada no abre un QR.
+    const userId = getOperatorName() || undefined
+    void apiRequest('/whatsapp-web/start', { method: 'POST', body: { companyId, userId, resumeOnly: true } })
       .catch(() => { /* módulo deshabilitado o sin red: se ignora */ })
   }, [])
 
