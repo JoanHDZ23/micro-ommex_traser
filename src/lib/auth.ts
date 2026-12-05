@@ -17,6 +17,7 @@
 import { getCompanyId, getOperatorName, getUserRole } from './context'
 import { failoverFetch } from './backend-failover'
 import { requestHostToken } from './host-bridge'
+import { ownerKey, shouldDiscardToken } from './session-owner'
 
 const BASE_URL = import.meta.env.VITE_API_URL || '/api'
 
@@ -24,8 +25,15 @@ const BASE_URL = import.meta.env.VITE_API_URL || '/api'
 const HEARTBEAT_MS = 3 * 60 * 1000
 
 const SS_TOKEN = 'ommex_tracer_token'
+/** Dueño de la sesión guardada (empresa|usuario|rol del portal al crearla). */
+const SS_OWNER = 'ommex_tracer_token_owner'
 
 let _token: string | null = null
+let _owner: string | null = null
+
+function currentPortalIdentity() {
+  return { companyId: getCompanyId(), user: getOperatorName(), role: getUserRole() }
+}
 let _creating: Promise<string | null> | null = null
 let _heartbeatTimer: ReturnType<typeof setInterval> | null = null
 let _activityBound = false
@@ -49,40 +57,45 @@ function tokenIdentity(token: string): { companyId: string; user: string; role: 
 
 function readStoredToken(): string | null {
   let t = _token
+  let owner = _owner
   if (!t) {
-    try { t = sessionStorage.getItem(SS_TOKEN) } catch { /* modo privado */ }
+    try {
+      t = sessionStorage.getItem(SS_TOKEN)
+      owner = sessionStorage.getItem(SS_OWNER)
+    } catch { /* modo privado */ }
   }
   if (!t) return null
   // El token se conserva en la pestaña: si el portal abrió trazabilidad con
-  // OTRA empresa (o usuario/rol) que la del token guardado, ese token ya no es
-  // válido para esta identidad. Se descarta para que se cree uno nuevo; si no,
-  // el servidor trataba al usuario como de la empresa anterior (p. ej. "No
-  // puedes ejecutar la limpieza de otra empresa").
-  // Se compara recortado: el servidor guarda la identidad con trim().
-  const cid = getCompanyId().trim()
-  if (cid) {
-    const id = tokenIdentity(t)
-    // En una sesión verificada el nombre y el rol los pone el servidor (pueden
-    // diferir de la URL); basta con que la empresa coincida.
-    const mismatch = !id
-      || id.companyId !== cid
-      || (!id.verified && (id.user !== getOperatorName().trim() || id.role !== getUserRole().trim()))
-    if (mismatch) {
-      _token = null
-      try { sessionStorage.removeItem(SS_TOKEN) } catch { /* noop */ }
-      return null
-    }
+  // OTRA empresa, usuario o rol que el dueño del token guardado (p. ej. una
+  // PDA compartida: A cierra sesión en Klock y entra B), ese token ya no es de
+  // esta persona. Se descarta para que se cree uno nuevo; si no, B trabajaba
+  // con la sesión y el rol de A. Ver session-owner.ts.
+  if (shouldDiscardToken(tokenIdentity(t), owner, currentPortalIdentity())) {
+    storeToken(null)
+    return null
   }
   _token = t
+  _owner = owner
   return t
 }
 
 function storeToken(token: string | null): void {
   _token = token
+  _owner = token ? ownerKey(currentPortalIdentity()) : null
   try {
-    if (token) sessionStorage.setItem(SS_TOKEN, token)
-    else sessionStorage.removeItem(SS_TOKEN)
+    if (token) {
+      sessionStorage.setItem(SS_TOKEN, token)
+      sessionStorage.setItem(SS_OWNER, _owner as string)
+    } else {
+      sessionStorage.removeItem(SS_TOKEN)
+      sessionStorage.removeItem(SS_OWNER)
+    }
   } catch { /* noop */ }
+}
+
+/** Sin conexión: no se intenta crear sesión (evita esperas largas antes de mostrar lo guardado). */
+function isOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false
 }
 
 /**
@@ -117,9 +130,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
  * Devuelve null si no hay token del portal o el canje no funciona; entonces se
  * usa el flujo antiguo (fallback, para no cortar el acceso durante la migración).
  */
-async function exchangeHostToken(companyId: string): Promise<string | null> {
+async function exchangeHostToken(companyId: string): Promise<string | null | 'network'> {
   const hostToken = await requestHostToken()
   if (!hostToken) return null
+  let reachedServer = false
   for (let attempt = 0; attempt <= SESSION_RETRIES; attempt++) {
     try {
       const res = await failoverFetch(`${BASE_URL}/auth/exchange`, {
@@ -127,6 +141,7 @@ async function exchangeHostToken(companyId: string): Promise<string | null> {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ turnosToken: hostToken, user: getOperatorName(), companyId }),
       })
+      reachedServer = true
       if (res.ok) {
         const data = (await res.json()) as { token?: string }
         return data.token ?? null
@@ -137,7 +152,9 @@ async function exchangeHostToken(companyId: string): Promise<string | null> {
     }
     if (attempt < SESSION_RETRIES) await sleep(SESSION_BACKOFF_MS[attempt] ?? 3000)
   }
-  return null
+  // Nunca respondió el servidor (sin red): el inicio de sesión antiguo tampoco
+  // llegaría, así que no se hace esperar otra ronda de reintentos.
+  return reachedServer ? null : 'network'
 }
 
 /**
@@ -183,7 +200,12 @@ export async function ensureSession(): Promise<string | null> {
   _creating = (async () => {
     const companyId = getCompanyId()
     if (!companyId) return null
-    const token = (await exchangeHostToken(companyId)) ?? (await requestSessionToken(companyId))
+    // Sin conexión no se intenta: la app muestra de inmediato lo guardado
+    // (antes podía esperar 11–14 s antes de servir la caché offline).
+    if (isOffline()) return null
+    const exchanged = await exchangeHostToken(companyId)
+    if (exchanged === 'network') return null
+    const token = exchanged ?? (await requestSessionToken(companyId))
     if (!token) return null
     storeToken(token)
     markActivity()
