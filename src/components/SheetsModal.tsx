@@ -4,7 +4,7 @@ import {
   X, Upload, FileSpreadsheet, Loader2, ExternalLink, Trash2, Download,
   CheckCircle2, AlertCircle, Table2, FileText, Eye, ArrowLeft,
   Pencil, Save, Plus, Database, RefreshCw, FilePlus, PackagePlus, Filter,
-  Star, LayoutGrid, List, Package, SlidersHorizontal, ScanLine, Lock, Camera, Search,
+  Star, LayoutGrid, List, Package, SlidersHorizontal, ScanLine, Lock, Camera, Search, MoreVertical,
 } from 'lucide-react'
 import { effectiveQtyMode, getPrimarySheetId, getSheetColumns, hasSheetColumns, parseExpectedQty, rowStatus, setPrimarySheet, setSheetColumns, type CountStatus, type QtyMode } from '../lib/db-settings'
 import { apiRequest, fileToBase64, syncSheetToGoogle, warmSheetCache, type CompanySheet, type Operation, type ParsedTable, type SheetData } from '../lib/api'
@@ -514,47 +514,88 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
           </div>
         </div>
       )}
-      {/* Filtro: en el celular, búsqueda arriba a lo ancho y el resto debajo */}
-      <div className="flex flex-col md:flex-row md:items-center gap-2">
-        <div className="flex items-center gap-2 flex-1 min-w-0">
+      {/* ── Conteo de esta tabla: estado, avance y abrir/cerrar ── */}
+      {serverMarks && (() => {
+        const total = rows.length
+        const withMark = statusCounts.partial + statusCounts.complete + statusCounts.over
+        const pct = total > 0 ? Math.round((withMark / total) * 100) : 0
+        return (
+          <section aria-label="Conteo de la tabla"
+            className={`rounded-[var(--radius-lg)] border p-3 space-y-2 ${countClosed ? 'bg-red-50 border-red-200' : 'bg-emerald-50/60 border-emerald-200'}`}>
+            <div className="flex items-start gap-2.5">
+              <span className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${countClosed ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                {countClosed ? <Lock className="w-4 h-4" aria-hidden="true" /> : <CheckCircle2 className="w-4 h-4" aria-hidden="true" />}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className={`text-sm font-bold ${countClosed ? 'text-red-800' : 'text-emerald-800'}`}>
+                  {countClosed ? 'Conteo cerrado' : 'Conteo abierto'}
+                </p>
+                <p className="text-xs text-[var(--color-text-2)]">
+                  {countClosed
+                    ? `${countSession?.closedBy ? `Lo cerró ${countSession.closedBy}` : 'Cerrado'}${countSession?.closedAt ? ` · ${new Date(countSession.closedAt).toLocaleString('es-CO', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}. No se puede marcar hasta abrirlo.`
+                    : 'Escanea o busca un producto para marcarlo.'}
+                </p>
+              </div>
+              <Button variant={countClosed ? 'primary' : 'secondary'} size="sm" onClick={() => void toggleCount()} disabled={countBusy}
+                className="flex-shrink-0 min-h-[40px]">
+                {countClosed ? 'Abrir conteo' : 'Cerrar conteo'}
+              </Button>
+            </div>
+            {showStatus && total > 0 && (
+              <div>
+                <div className="flex items-baseline justify-between text-xs mb-1">
+                  <span className="text-[var(--color-text-2)]">
+                    <b className="text-[var(--color-text)] text-sm">{withMark.toLocaleString('es-CO')}</b> de {total.toLocaleString('es-CO')} marcados
+                  </span>
+                  <span className="font-semibold text-[var(--color-text-2)]">{pct}%</span>
+                </div>
+                <div className="h-2 rounded-full bg-white/80 border border-[var(--color-border)] overflow-hidden"
+                  role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={withMark} aria-label="Avance del conteo">
+                  <div className={`h-full rounded-full ${countClosed ? 'bg-red-400' : 'bg-emerald-500'}`} style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+            )}
+          </section>
+        )
+      })()}
+
+      {/* ── Búsqueda: a lo ancho, con escanear al lado ── */}
+      <div className="flex items-center gap-2">
         <div className="flex-1 min-w-0">
           <SearchField
             value={filterText}
             onChange={setFilterText}
-            placeholder="Filtrar filas…"
-            aria-label="Filtrar filas"
-            clearLabel="Limpiar filtro"
+            placeholder={filterCol >= 0 ? `Buscar en ${headers[filterCol] || `Columna ${filterCol + 1}`}…` : 'Buscar código, descripción…'}
+            aria-label="Buscar en la tabla"
+            clearLabel="Borrar búsqueda"
           />
         </div>
         {/* Escanear para filtrar: cámara o gatillo SCAN según el equipo */}
         {scannerEnabled && <Button variant="secondary" size="md" onClick={onScanClick} title="Escanear un código para buscarlo"
+          aria-label="Escanear un código para buscarlo"
           leftIcon={resolveScanMethod() === 'camera' ? <Camera className="w-4 h-4" /> : <ScanLine className="w-4 h-4" />}
           className="flex-shrink-0">
           <span className="hidden sm:inline">Escanear</span>
         </Button>}
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-        <select
-          value={filterCol}
-          onChange={(e) => setFilterCol(Number(e.target.value))}
-          aria-label="Columna donde buscar"
-          className="flex-1 md:flex-none md:w-44 min-w-[9rem] min-h-11 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/30 focus:border-[var(--color-primary)]/50"
-        >
-          <option value={-1}>Todas las columnas</option>
-          {headers.map((h, i) => (
-            <option key={i} value={i}>{h || `Columna ${i + 1}`}</option>
-          ))}
-        </select>
+      </div>
+
+      {/* Resultado + filtros + vista */}
+      <div className="flex items-center gap-2">
+        <p className="flex-1 min-w-0 text-xs text-[var(--color-text-3)] px-1" aria-live="polite">
+          <b className="text-sm text-[var(--color-text)]">{filtered.length.toLocaleString('es-CO')}</b>
+          {filtered.length === rows.length ? ' filas' : ` de ${rows.length.toLocaleString('es-CO')} filas`}
+        </p>
         {/* Filtros por columna (estilo Excel) */}
         <Button
-          variant={activeColumnFilters.length > 0 ? 'primary' : 'secondary'}
+          variant={activeColumnFilters.length > 0 || filterCol >= 0 ? 'primary' : 'secondary'}
           size="md"
           onClick={() => setShowColumnFilters((v) => !v)}
-          title="Filtrar por varias columnas (estilo Excel)"
+          title="Filtros por columna"
+          aria-expanded={showColumnFilters}
           leftIcon={<Filter className="w-4 h-4" />}
-          className="flex-shrink-0 min-h-11"
+          className="flex-shrink-0"
         >
-          <span className="hidden sm:inline">Columnas</span>
+          Filtros
           {activeColumnFilters.length > 0 && (
             <span className="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-white/25 text-[10px] font-bold">
               {activeColumnFilters.length}
@@ -562,12 +603,14 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
           )}
         </Button>
         {/* Alternar vista: items (tarjetas) ↔ tabla */}
-        <div className="flex-shrink-0 inline-flex rounded-[var(--radius)] border border-[var(--color-border)] overflow-hidden">
+        <div role="group" aria-label="Cómo ver las filas" className="flex-shrink-0 inline-flex rounded-[var(--radius)] border border-[var(--color-border)] overflow-hidden">
           <button
             type="button"
             onClick={() => setViewMode('cards')}
             title="Vista de items"
-            className={`w-11 h-11 flex items-center justify-center gap-1.5 text-sm ${viewMode === 'cards' ? 'bg-[var(--color-primary)] text-white' : 'bg-[var(--color-surface)] text-[var(--color-text-2)]'}`}
+            aria-label="Ver como fichas"
+            aria-pressed={viewMode === 'cards'}
+            className={`w-12 h-12 flex items-center justify-center text-sm ${viewMode === 'cards' ? 'bg-[var(--color-primary)] text-white' : 'bg-[var(--color-surface)] text-[var(--color-text-2)]'}`}
           >
             <LayoutGrid className="w-4 h-4" />
           </button>
@@ -575,11 +618,12 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
             type="button"
             onClick={() => setViewMode('table')}
             title="Vista de tabla"
-            className={`w-11 h-11 flex items-center justify-center gap-1.5 text-sm ${viewMode === 'table' ? 'bg-[var(--color-primary)] text-white' : 'bg-[var(--color-surface)] text-[var(--color-text-2)]'}`}
+            aria-label="Ver como tabla"
+            aria-pressed={viewMode === 'table'}
+            className={`w-12 h-12 flex items-center justify-center text-sm ${viewMode === 'table' ? 'bg-[var(--color-primary)] text-white' : 'bg-[var(--color-surface)] text-[var(--color-text-2)]'}`}
           >
             <List className="w-4 h-4" />
           </button>
-        </div>
         </div>
       </div>
 
@@ -588,7 +632,7 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
           <ScanLine className="w-4 h-4 flex-shrink-0" />
           <span className="flex-1">Presiona el gatillo SCAN: el código leído se busca en esta tabla.</span>
           <button type="button" onClick={() => { setScanHint(false); setScanning(true) }}
-            className="font-semibold underline flex-shrink-0">Usar cámara</button>
+            className="font-semibold underline flex-shrink-0 min-h-[40px] px-1">Usar cámara</button>
         </div>
       )}
 
@@ -596,46 +640,53 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
         <div role="alert" className="flex items-center gap-2 p-2.5 rounded-[var(--radius-lg)] bg-amber-50 border border-amber-200 text-amber-800 text-xs">
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
           <span className="flex-1">El código <b className="font-mono">{scanMiss}</b> no está en esta tabla. Revisa que sea la tabla correcta.</span>
-          <button type="button" onClick={() => setScanMiss(null)} aria-label="Cerrar aviso" className="flex-shrink-0">
-            <X className="w-3.5 h-3.5" />
+          <button type="button" onClick={() => setScanMiss(null)} aria-label="Cerrar aviso" className="flex-shrink-0 w-10 h-10 -m-2 flex items-center justify-center">
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {countClosed && (
-        <p className="flex items-center gap-1.5 text-[11px] text-red-700 px-1">
-          <Lock className="w-3 h-3 flex-shrink-0" />
-          Conteo cerrado{countSession?.closedBy ? ` por ${countSession.closedBy}` : ''}: no se puede marcar hasta abrirlo.
-        </p>
-      )}
-
       {/* Marcar exige escanear o buscar antes */}
-      {!searchActive && rows.length > 0 && (
-        <p className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-3)] px-1">
-          <Lock className="w-3 h-3 flex-shrink-0" /> Para marcar un producto, escanéalo o búscalo primero.
+      {!searchActive && rows.length > 0 && !countClosed && (
+        <p className="flex items-center gap-1.5 text-xs text-[var(--color-text-3)] px-1">
+          <Lock className="w-3.5 h-3.5 flex-shrink-0" /> Para marcar un producto, escanéalo o búscalo primero.
         </p>
       )}
 
-      {/* Panel de filtros por columna — un input por cada columna (estilo Excel) */}
+      {/* Panel de filtros: dónde buscar + un campo por cada columna (estilo Excel) */}
       {showColumnFilters && (
-        <div className="p-3 rounded-[var(--radius-lg)] bg-[var(--color-bg)] border border-[var(--color-border)] space-y-2.5">
+        <div className="p-3 rounded-[var(--radius-lg)] bg-[var(--color-bg)] border border-[var(--color-border)] space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[var(--color-text-2)] uppercase tracking-wide flex items-center gap-1.5">
+            <span className="text-xs font-bold text-[var(--color-text-2)] uppercase tracking-wide flex items-center gap-1.5">
               <Filter className="w-3.5 h-3.5 text-[var(--color-primary)]" /> Filtros por columna
             </span>
-            <div className="flex items-center gap-2">
-              {activeColumnFilters.length > 0 && (
-                <button onClick={clearAllColumnFilters}
-                  className="text-[11px] font-medium text-[var(--color-primary)] hover:underline">
+            <div className="flex items-center gap-1">
+              {(activeColumnFilters.length > 0 || filterCol >= 0) && (
+                <button type="button" onClick={() => { clearAllColumnFilters(); setFilterCol(-1) }}
+                  className="min-h-[40px] px-2 text-xs font-semibold text-[var(--color-primary)] hover:underline">
                   Limpiar todos
                 </button>
               )}
-              <button onClick={() => setShowColumnFilters(false)} aria-label="Cerrar"
-                className="w-6 h-6 rounded-full flex items-center justify-center text-[var(--color-text-3)] hover:text-[var(--color-text)] hover:bg-[var(--color-border)]">
-                <X className="w-3.5 h-3.5" />
+              <button type="button" onClick={() => setShowColumnFilters(false)} aria-label="Cerrar filtros"
+                className="w-10 h-10 rounded-full flex items-center justify-center text-[var(--color-text-3)] hover:text-[var(--color-text)] hover:bg-[var(--color-border)]">
+                <X className="w-4 h-4" />
               </button>
             </div>
           </div>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold text-[var(--color-text-2)]">La búsqueda de arriba mira en</span>
+            <select
+              value={filterCol}
+              onChange={(e) => setFilterCol(Number(e.target.value))}
+              aria-label="Columna donde buscar"
+              className="w-full min-h-11 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/30 focus:border-[var(--color-primary)]/50"
+            >
+              <option value={-1}>Todas las columnas</option>
+              {headers.map((h, i) => (
+                <option key={i} value={i}>{h || `Columna ${i + 1}`}</option>
+              ))}
+            </select>
+          </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {headers.map((h, i) => (
               <label key={i} className="space-y-1 block">
@@ -645,13 +696,13 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
                     value={columnFilters[i] ?? ''}
                     onChange={(e) => setColumnFilter(i, e.target.value)}
                     placeholder="Filtrar…"
-                    className={`block w-full rounded-[var(--radius)] border bg-[var(--color-surface)] px-2.5 py-1.5 pr-7 text-xs text-[var(--color-text)] placeholder:text-[var(--color-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/30 ${
+                    className={`block w-full rounded-[var(--radius)] border bg-[var(--color-surface)] px-2.5 py-2 pr-9 min-h-[40px] text-sm text-[var(--color-text)] placeholder:text-[var(--color-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/30 ${
                       columnFilters[i] ? 'border-[var(--color-primary)]' : 'border-[var(--color-border)]'
                     }`}
                   />
                   {columnFilters[i] && (
                     <button onClick={() => setColumnFilter(i, '')} aria-label="Limpiar"
-                      className="absolute right-1.5 inset-y-0 my-auto w-5 h-5 rounded-full flex items-center justify-center text-[var(--color-text-3)] hover:text-[var(--color-text)]">
+                      className="absolute right-1.5 inset-y-0 my-auto w-8 h-8 rounded-full flex items-center justify-center text-[var(--color-text-3)] hover:text-[var(--color-text)]">
                       <X className="w-3 h-3" />
                     </button>
                   )}
@@ -662,48 +713,38 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
         </div>
       )}
 
-      {/* Chips de filtros de columna activos */}
-      {activeColumnFilters.length > 0 && (
+      {/* Chips de filtros activos (toca la ✕ para quitarlo) */}
+      {(activeColumnFilters.length > 0 || filterCol >= 0) && (
         <div className="flex items-center gap-1.5 flex-wrap">
+          {filterCol >= 0 && (
+            <span className="inline-flex items-center gap-1 pl-2.5 rounded-full bg-[var(--color-primary-bg)] text-[var(--color-primary)] text-xs font-medium">
+              <span>Buscando en <b>{headers[filterCol] || `Columna ${filterCol + 1}`}</b></span>
+              <button type="button" onClick={() => setFilterCol(-1)} aria-label="Buscar en todas las columnas" className="w-8 h-8 flex items-center justify-center hover:opacity-70">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </span>
+          )}
           {activeColumnFilters.map((f) => (
             <span key={f.col}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--color-primary-bg)] text-[var(--color-primary)] text-[11px] font-medium">
+              className="inline-flex items-center gap-1 pl-2.5 rounded-full bg-[var(--color-primary-bg)] text-[var(--color-primary)] text-xs font-medium">
               <span className="font-semibold">{headers[f.col] || `Col ${f.col + 1}`}:</span>
               <span className="max-w-[120px] truncate">{columnFilters[f.col]}</span>
-              <button onClick={() => setColumnFilter(f.col, '')} aria-label="Quitar filtro" className="hover:opacity-70">
-                <X className="w-3 h-3" />
+              <button type="button" onClick={() => setColumnFilter(f.col, '')} aria-label="Quitar filtro" className="w-8 h-8 flex items-center justify-center hover:opacity-70">
+                <X className="w-3.5 h-3.5" />
               </button>
             </span>
           ))}
         </div>
       )}
 
-      {/* ── Resumen del estado (toca para filtrar) ── */}
-      {(showStatus || serverMarks) && (
-        <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Filtrar por estado">
-          {/* Estado del conteo de esta tabla (abrir / cerrar) */}
-          {serverMarks && (
-            <button type="button" onClick={() => void toggleCount()} disabled={countBusy}
-              title={countClosed
-                ? `Cerrado${countSession?.closedBy ? ` por ${countSession.closedBy}` : ''}${countSession?.closedAt ? ` · ${new Date(countSession.closedAt).toLocaleString('es-CO')}` : ''}. Toca para abrirlo.`
-                : 'Conteo abierto. Toca para cerrarlo.'}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold disabled:opacity-50 ${countClosed ? 'bg-red-50 border-red-200 text-red-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'}`}>
-              {countClosed ? <Lock className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
-              {countClosed ? 'Conteo cerrado · Abrir' : 'Conteo abierto · Cerrar'}
-            </button>
-          )}
+      {/* ── Filtrar por estado: una sola fila desplazable ── */}
+      {(showStatus || (serverMarks && (pendingMarks > 0 || me))) && (
+        <div className="ui-no-scrollbar -mx-1.5 p-1.5 flex items-center gap-1.5 overflow-x-auto" role="group" aria-label="Filtrar por estado">
           {serverMarks && pendingMarks > 0 && (
             <button type="button" onClick={requestSyncSoon}
               title="Marcas hechas sin conexión. Se envían solas al volver la señal; toca para reintentar."
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold bg-amber-50 border-amber-300 text-amber-800">
-              <RefreshCw className="w-3 h-3" /> {pendingMarks} marca(s) sin enviar
-            </button>
-          )}
-          {serverMarks && me && (
-            <button type="button" onClick={() => setStatusFilter(statusFilter === 'mine' ? 'all' : 'mine')}
-              aria-pressed={statusFilter === 'mine'}
-              className={`px-2.5 py-1 rounded-full border text-[11px] font-semibold bg-sky-50 border-sky-200 text-sky-700 ${statusFilter === 'mine' ? 'ring-2 ring-[var(--color-primary)]/50' : 'opacity-80'}`}>
-              Marcados por mí ({mineCount})
+              className="flex-shrink-0 whitespace-nowrap inline-flex items-center gap-1 min-h-[36px] px-3 rounded-full border text-xs font-semibold bg-amber-50 border-amber-300 text-amber-800">
+              <RefreshCw className="w-3.5 h-3.5" /> {pendingMarks} sin enviar
             </button>
           )}
           {showStatus && ((pieces
@@ -721,30 +762,33 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
             ]) as Array<[StatusFilter, string, string]>).map(([key, label, cls]) => (
             <button key={key} type="button" onClick={() => setStatusFilter(key)}
               aria-pressed={statusFilter === key}
-              className={`px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-shadow ${cls} ${statusFilter === key ? 'ring-2 ring-[var(--color-primary)]/50' : 'opacity-80'}`}>
+              className={`flex-shrink-0 whitespace-nowrap min-h-[36px] px-3 rounded-full border text-xs font-semibold transition-shadow ${cls} ${statusFilter === key ? 'ring-2 ring-[var(--color-primary)]/60' : 'opacity-80'}`}>
               {label}
             </button>
           ))}
+          {serverMarks && me && (
+            <button type="button" onClick={() => setStatusFilter(statusFilter === 'mine' ? 'all' : 'mine')}
+              aria-pressed={statusFilter === 'mine'}
+              className={`flex-shrink-0 whitespace-nowrap min-h-[36px] px-3 rounded-full border text-xs font-semibold bg-sky-50 border-sky-200 text-sky-700 ${statusFilter === 'mine' ? 'ring-2 ring-[var(--color-primary)]/60' : 'opacity-80'}`}>
+              Marcados por mí ({mineCount})
+            </button>
+          )}
         </div>
       )}
 
       {/* ── Vista de ITEMS (tarjetas) — cada fila como una ficha de producto ── */}
       {viewMode === 'cards' ? (
         <div className="space-y-2">
-          <div className="flex items-center justify-between px-1 gap-2 flex-wrap">
-            <span className="text-xs text-[var(--color-text-3)]">
-              <span className="font-bold text-[var(--color-text)]">{filtered.length}</span> de {rows.length} ·{' '}
-              {headers.length} columnas
-            </span>
-            {totalFoundItems > 0 && (
+          {totalFoundItems > 0 && (
+            <div className="flex items-center justify-end px-1">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 {pieces
                   ? `${totalFoundItems} producto(s) recibido(s) · ${totalFoundQty} pieza(s)`
                   : `${totalFoundItems} item(s) · ${totalFoundQty} encontrada(s)`}
               </span>
-            )}
-          </div>
+            </div>
+          )}
           {visible.length === 0 ? (
             <div className="py-10 text-center text-sm text-[var(--color-text-3)]">Sin resultados.</div>
           ) : (
@@ -770,8 +814,11 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
                     }`}>
                     <div className="flex items-start gap-2.5">
                       {actions && (
-                        <input type="checkbox" checked={isSel} onChange={() => toggleRow(gIdx)}
-                          className="mt-1 w-4 h-4 rounded border-[var(--color-border)] text-[var(--color-primary)] focus:ring-[var(--color-primary)]/30 flex-shrink-0" />
+                        <label className="-m-2.5 w-11 h-11 flex items-center justify-center flex-shrink-0 cursor-pointer">
+                          <input type="checkbox" checked={isSel} onChange={() => toggleRow(gIdx)}
+                            aria-label={`Seleccionar ${t.code || `fila ${gIdx + 1}`}`}
+                            className="w-5 h-5 rounded border-[var(--color-border)] text-[var(--color-primary)] focus:ring-[var(--color-primary)]/30" />
+                        </label>
                       )}
                       <div className="w-9 h-9 rounded-lg bg-[var(--color-primary-bg)] text-[var(--color-primary)] flex items-center justify-center flex-shrink-0">
                         <Package className="w-4.5 h-4.5" />
@@ -816,7 +863,8 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
                         <button onClick={() => toggleMarkRow(row, gIdx)}
                           title={blockReason(gIdx) ?? (isMarked ? 'Quitar marca' : 'Marcar como encontrado')}
                           aria-disabled={blockReason(gIdx) !== null}
-                          className={`w-10 h-10 md:w-8 md:h-8 rounded-full flex items-center justify-center transition-all ${
+                          aria-label={isMarked ? `Quitar marca de ${t.code || `la fila ${gIdx + 1}`}` : `Marcar ${t.code || `la fila ${gIdx + 1}`} como encontrado`}
+                          className={`w-12 h-12 md:w-10 md:h-10 rounded-full flex items-center justify-center transition-all touch-manipulation ${
                             isMarked ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30'
                               : 'bg-[var(--color-bg)] text-[var(--color-text-3)] hover:bg-[var(--color-border)]'
                           } ${blockReason(gIdx) ? 'opacity-50' : ''}`}>
@@ -826,11 +874,16 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
                           <CountBadge marked={markedOf(row, gIdx)} expected={expected} status={status} />
                         )}
                         {pieces && isMarked && <PiecesBadge pieces={markedOf(row, gIdx)} />}
-                        {isMarked && (
-                          <div className="flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-1 py-0.5">
+                      </div>
+                    </div>
+                    {/* Cantidad encontrada: fila propia para no apretar los datos */}
+                    {isMarked && (
+                      <div className="flex items-center justify-end gap-2 mt-2">
+                        <span className="text-xs font-semibold text-emerald-800">Cantidad encontrada</span>
+                        <div className="flex items-center gap-0.5 rounded-full border border-emerald-200 bg-emerald-50 p-0.5">
                             <button onClick={() => bumpQtyRow(row, gIdx, -1)}
                               aria-label="Menos cantidad"
-                              className="w-5 h-5 rounded-full flex items-center justify-center text-emerald-700 hover:bg-emerald-100 text-sm font-bold leading-none">
+                              className="w-9 h-9 touch-manipulation rounded-full flex items-center justify-center text-emerald-700 hover:bg-emerald-100 text-sm font-bold leading-none">
                               −
                             </button>
                             <input
@@ -838,28 +891,28 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
                               min={1}
                               value={rowQty(row, gIdx)}
                               onChange={(e) => setQtyRow(row, gIdx, Number(e.target.value))}
-                              className="w-8 text-center bg-transparent text-xs font-bold text-emerald-800 focus:outline-none"
+                              aria-label="Cantidad encontrada"
+                              className="w-10 text-center bg-transparent text-sm font-bold text-emerald-800 focus:outline-none"
                             />
                             <button onClick={() => bumpQtyRow(row, gIdx, 1)}
                               aria-label="Más cantidad"
-                              className="w-5 h-5 rounded-full flex items-center justify-center text-emerald-700 hover:bg-emerald-100 text-sm font-bold leading-none">
+                              className="w-9 h-9 touch-manipulation rounded-full flex items-center justify-center text-emerald-700 hover:bg-emerald-100 text-sm font-bold leading-none">
                               +
                             </button>
-                          </div>
-                        )}
+                        </div>
                       </div>
-                    </div>
+                    )}
                     {/* Acciones por item */}
                     {actions && (
                       <div className="flex items-center gap-1.5 mt-2.5 pt-2.5 border-t border-[var(--color-border)]">
                         <button onClick={() => actions.onCreateRecord(row)} disabled={actions.busy}
-                          className="flex-1 px-3 py-1.5 rounded-lg bg-[var(--color-primary)] text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 hover:opacity-90 transition-opacity">
+                          className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg bg-[var(--color-primary)] text-white text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 hover:opacity-90 transition-opacity">
                           {actions.primaryLabel === 'Traer' ? <PackagePlus className="w-3.5 h-3.5" /> : <FilePlus className="w-3.5 h-3.5" />}
                           {actions.primaryLabel ?? 'Registro'}
                         </button>
                         {actions.primaryLabel !== 'Traer' && (
                           <button onClick={() => actions.onCreateProduct(row)} disabled={actions.busy}
-                            className="flex-1 px-3 py-1.5 rounded-lg border border-[var(--color-primary)]/30 text-[var(--color-primary)] text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 hover:bg-[var(--color-primary-bg)] transition-colors">
+                            className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg border border-[var(--color-primary)]/30 text-[var(--color-primary)] text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 hover:bg-[var(--color-primary-bg)] transition-colors">
                             <PackagePlus className="w-3.5 h-3.5" /> Producto
                           </button>
                         )}
@@ -900,6 +953,11 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
             </span>
           </div>
         </div>
+        {headers.length > 2 && (
+          <p className="md:hidden flex items-center justify-center gap-1.5 px-3 py-1.5 text-[11px] text-[var(--color-text-3)] bg-[var(--color-bg)] border-b border-[var(--color-border)]">
+            <span aria-hidden="true">←</span> Desliza a los lados para ver las {headers.length} columnas <span aria-hidden="true">→</span>
+          </p>
+        )}
         <div className="overflow-auto max-h-[62vh] overscroll-contain">
           <table className="w-full text-sm border-collapse">
             <thead className="sticky top-0 z-10 bg-[var(--color-primary)] text-white shadow-[0_1px_0_var(--color-primary)]">
@@ -989,10 +1047,10 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
                         {isMarked && (
                           <div className="flex items-center gap-0.5">
                             <button onClick={() => bumpQtyRow(row, gIdx, -1)} aria-label="Menos"
-                              className="w-6 h-6 rounded-full flex items-center justify-center text-emerald-700 hover:bg-emerald-100 text-sm font-bold leading-none touch-manipulation">−</button>
+                              className="w-8 h-8 rounded-full flex items-center justify-center text-emerald-700 hover:bg-emerald-100 text-sm font-bold leading-none touch-manipulation">−</button>
                             <span className="min-w-6 text-center text-[11px] font-bold text-emerald-800">{rowQty(row, gIdx)}</span>
                             <button onClick={() => bumpQtyRow(row, gIdx, 1)} aria-label="Más"
-                              className="w-6 h-6 rounded-full flex items-center justify-center text-emerald-700 hover:bg-emerald-100 text-sm font-bold leading-none touch-manipulation">+</button>
+                              className="w-8 h-8 rounded-full flex items-center justify-center text-emerald-700 hover:bg-emerald-100 text-sm font-bold leading-none touch-manipulation">+</button>
                           </div>
                         )}
                         {isMarked && markInfoOf(gIdx)?.receivedBy && (
@@ -1013,14 +1071,14 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
                         <div className="flex items-center gap-1.5">
                           <button onClick={() => actions.onCreateRecord(row)} disabled={actions.busy}
                             title={actions.primaryLabel === 'Traer' ? 'Traer esta fila al registro' : 'Crear un registro nuevo con esta fila'}
-                            className="px-3 py-1.5 rounded-lg bg-[var(--color-primary)] text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 hover:opacity-90 transition-opacity shadow-sm">
+                            className="min-h-[40px] px-3 py-1.5 rounded-lg bg-[var(--color-primary)] text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 hover:opacity-90 transition-opacity shadow-sm">
                             {actions.primaryLabel === 'Traer' ? <PackagePlus className="w-3 h-3" /> : <FilePlus className="w-3 h-3" />}
                             {actions.primaryLabel ?? 'Registro'}
                           </button>
                           {actions.primaryLabel !== 'Traer' && (
                             <button onClick={() => actions.onCreateProduct(row)} disabled={actions.busy}
                               title="Crear un producto con esta fila"
-                              className="px-3 py-1.5 rounded-lg border border-[var(--color-primary)]/30 text-[var(--color-primary)] text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 hover:bg-[var(--color-primary-bg)] transition-colors">
+                              className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[var(--color-primary)]/30 text-[var(--color-primary)] text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 hover:bg-[var(--color-primary-bg)] transition-colors">
                               <PackagePlus className="w-3 h-3" /> Producto
                             </button>
                           )}
@@ -1446,6 +1504,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
 
   const importInputRef = useRef<HTMLInputElement | null>(null)
   const importBarRef = useBottomBarRef()
+  const editBarRef = useBottomBarRef()
 
   const resetUpload = () => {
     setFile(null); setPreview(null); setSheetName(''); setError(null)
@@ -1990,39 +2049,30 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
         {/* ── Modo visor: verificar una tabla importada dentro de la app ── */}
         {viewing ? (
           <div className="pb-4 space-y-4">
-            {/* Banner hero del visor */}
-            <section
-              className="relative overflow-hidden rounded-2xl p-4 sm:p-5 shadow-sm border border-[color:var(--color-border)]"
-              style={{
-                backgroundImage: 'linear-gradient(135deg, var(--hero-from) 0%, var(--hero-via) 55%, var(--hero-to) 100%)',
-                color: 'var(--hero-text)',
-              }}
-            >
-              <div className="absolute top-0 right-0 w-32 h-32 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2" style={{ backgroundColor: 'var(--hero-accent-ring)' }} aria-hidden="true" />
-              <div className="absolute bottom-0 left-0 w-28 h-28 rounded-full blur-3xl translate-y-1/2 -translate-x-1/2" style={{ backgroundColor: 'var(--hero-accent-ring)' }} aria-hidden="true" />
-              <div className="relative">
-                <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
-                  <div className="flex items-center gap-2">
-                    <Table2 className="w-5 h-5" style={{ color: 'var(--hero-chip-text)' }} />
-                    <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--hero-chip-text)', opacity: .9 }}>
-                      Visor de tabla
-                    </span>
-                  </div>
-                  {viewing.sheetUrl ? (
-                    <a href={viewing.sheetUrl} target="_blank" rel="noopener noreferrer"
-                      className="text-[11px] font-semibold flex items-center gap-1 hover:underline"
-                      style={{ color: 'var(--hero-chip-text)' }}>
-                      <ExternalLink className="w-3.5 h-3.5" /> Abrir en Google Sheets
-                    </a>
-                  ) : (
-                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-full border" style={{ backgroundColor: 'var(--hero-chip-bg)', color: 'var(--hero-chip-text)', borderColor: 'var(--hero-accent-ring)' }}>Solo en la app</span>
-                  )}
-                </div>
-                <h2 className="text-lg sm:text-xl font-bold">{viewing.sheetName}</h2>
-                <p className="text-xs sm:text-sm mt-0.5" style={{ color: 'var(--hero-text-2)' }}>
-                  Origen: <span className="font-semibold">{viewing.sourceFileName}</span> · {editing ? editRows.length : viewing.rowCount} fila(s) · {viewing.headers.length} columna(s)
-                </p>
+            {/* Resumen compacto de la tabla (el nombre ya está en el encabezado) */}
+            <section aria-label="Datos de la tabla" className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-3 space-y-2">
+              {!asPage && <h2 className="text-base font-bold text-[var(--color-text)] break-words">{viewing.sheetName}</h2>}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {primarySheetId === viewing.id && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
+                    <Star className="w-3 h-3 fill-amber-500 text-amber-500" aria-hidden="true" /> DATA principal
+                  </span>
+                )}
+                {viewing.sheetUrl ? (
+                  <a href={viewing.sheetUrl} target="_blank" rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 hover:underline">
+                    <ExternalLink className="w-3 h-3" aria-hidden="true" /> Abrir en Google Sheets
+                  </a>
+                ) : (
+                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--color-bg)] text-[var(--color-text-2)] border border-[var(--color-border)]">Solo en la app</span>
+                )}
+                {viewing.source === 'sheet' && (
+                  <span className="text-[11px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">En vivo desde Sheets</span>
+                )}
               </div>
+              <p className="text-xs text-[var(--color-text-2)] break-words">
+                <span className="font-semibold text-[var(--color-text)]">{(editing ? editRows.length : viewing.rowCount).toLocaleString('es-CO')}</span> fila(s) · {viewing.headers.length} columna(s) · archivo: {viewing.sourceFileName}
+              </p>
             </section>
 
             {viewing.rowsTruncated && (
@@ -2077,14 +2127,15 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                                 <input
                                   value={row[ci] ?? ''}
                                   onChange={(e) => setCell(ri, ci, e.target.value)}
-                                  className="w-full min-w-[90px] px-2 py-1.5 text-xs bg-transparent focus:outline-none focus:bg-[var(--color-success-bg)]"
+                                  aria-label={`${viewing.headers[ci] || `Columna ${ci + 1}`}, fila ${ri + 1}`}
+                                  className="w-full min-w-[110px] min-h-[44px] px-2.5 py-2 text-sm bg-transparent focus:outline-none focus:bg-[var(--color-success-bg)]"
                                 />
                               </td>
                             ))}
                             <td className="px-1 text-center">
-                              <button onClick={() => removeRow(ri)} aria-label="Eliminar fila"
-                                className="w-6 h-6 rounded flex items-center justify-center text-[var(--color-danger)] hover:bg-[var(--color-danger-bg)]">
-                                <Trash2 className="w-3.5 h-3.5" />
+                              <button onClick={() => removeRow(ri)} aria-label={`Quitar la fila ${ri + 1}`}
+                                className="w-10 h-10 rounded-lg flex items-center justify-center text-[var(--color-danger)] hover:bg-[var(--color-danger-bg)]">
+                                <Trash2 className="w-4 h-4" />
                               </button>
                             </td>
                           </tr>
@@ -2093,12 +2144,13 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                     </table>
                   </div>
                   <button onClick={addRow}
-                    className="w-full flex items-center justify-center gap-1.5 py-2.5 bg-[var(--color-bg)] border-t border-[var(--color-border)] text-xs font-medium text-[var(--color-text-2)] hover:bg-[var(--color-border)]/50 transition-colors">
-                    <Plus className="w-3.5 h-3.5" /> Agregar fila
+                    className="w-full min-h-[48px] flex items-center justify-center gap-1.5 py-2.5 bg-[var(--color-bg)] border-t border-[var(--color-border)] text-sm font-semibold text-[var(--color-text-2)] hover:bg-[var(--color-border)]/50 transition-colors">
+                    <Plus className="w-4 h-4" /> Agregar fila
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2">
+                {/* Guardar / cancelar siempre a la vista */}
+                <div ref={editBarRef} className="ui-action-bar sticky bottom-0 z-20 -mx-4 px-4 pt-3 bg-[var(--color-surface)] border-t border-[var(--color-border)] shadow-[0_-6px_16px_-8px_rgba(15,23,42,0.18)] flex items-center gap-2">
                   <Button variant="secondary" onClick={cancelEditing} disabled={savingEdit}>
                     Cancelar
                   </Button>
@@ -2125,17 +2177,19 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                     </div>
                   </div>
                 )}
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Button variant="secondary" onClick={startEditing}
+                {/* Acciones de la tabla: las frecuentes a la vista, el resto en ⋮ */}
+                <div className="flex items-center gap-2">
+                  <Button variant="secondary" onClick={startEditing} className="flex-1 sm:flex-none"
                     leftIcon={<Pencil className="w-4 h-4" />}>
                     Editar datos
                   </Button>
                   {/* Descarga el Excel con los cambios guardados y las filas marcadas en verde */}
                   <ActionMenu
                     label="Descargar Excel"
+                    title="Descargar Excel"
                     busy={downloadingId === viewing.id}
-                    trigger={<><Download className="w-4 h-4" /> Descargar Excel</>}
-                    triggerClassName="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg)]"
+                    trigger={<><Download className="w-4 h-4" /> Descargar</>}
+                    triggerClassName="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 min-h-[48px] px-3.5 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface)] text-sm font-semibold text-[var(--color-text)] hover:bg-[var(--color-bg)]"
                     items={[
                       { key: 'all', label: 'Toda la tabla', icon: <Download className="w-4 h-4" />, onSelect: () => void downloadViewing('all') },
                       { key: 'marked', label: 'Solo marcados', icon: <CheckCircle2 className="w-4 h-4 text-emerald-600" />, onSelect: () => void downloadViewing('marked') },
@@ -2143,26 +2197,32 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                       { key: 'filtered', label: 'Lo filtrado en pantalla', icon: <Filter className="w-4 h-4" />, onSelect: () => void downloadViewing('filtered') },
                     ]}
                   />
-                  {viewing.sheetUrl && (
-                    <Button variant="secondary" onClick={() => void refreshFromSheet()} loading={loadingView}
-                      leftIcon={<RefreshCw className="w-4 h-4" />}>
-                      Leer desde Google Sheets
-                    </Button>
+                  {(viewing.sheetUrl || primarySheetId !== viewing.id) && (
+                    <ActionMenu
+                      label="Más opciones de la tabla"
+                      title={viewing.sheetName}
+                      busy={loadingView}
+                      triggerClassName="w-12 h-12 flex-shrink-0 inline-flex items-center justify-center rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-2)] hover:bg-[var(--color-bg)]"
+                      trigger={<MoreVertical className="w-5 h-5" aria-hidden="true" />}
+                      items={[
+                        ...(primarySheetId !== viewing.id ? [{
+                          key: 'primary', label: 'Usar como DATA principal', icon: <Star className="w-4 h-4 text-amber-500" />,
+                          // Guarda las columnas de ESTA tabla (ya se guardan solas al
+                          // cambiarlas) y la marca como la DATA principal de la empresa.
+                          onSelect: () => {
+                            setSheetColumns(companyId, viewing.id, { codeColumn: codeCol, descColumn: descCol, extraColumns: extraCols })
+                            setPrimarySheet(companyId, viewing.id, viewing.sheetName)
+                            setPrimarySheetIdState(viewing.id)
+                            setSuccess(`✓ Columnas guardadas y "${viewing.sheetName}" marcada como DATA principal.`)
+                          },
+                        }] : []),
+                        ...(viewing.sheetUrl ? [{
+                          key: 'refresh', label: 'Leer desde Google Sheets', icon: <RefreshCw className="w-4 h-4" />,
+                          onSelect: () => void refreshFromSheet(),
+                        }] : []),
+                      ]}
+                    />
                   )}
-                  {viewing.source === 'sheet' && (
-                    <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-1 rounded-full">En vivo desde Sheets</span>
-                  )}
-                  {/* Guarda las columnas de ESTA tabla (ya se guardan solas al
-                      cambiarlas) y la marca como la DATA principal de la empresa. */}
-                  <Button variant="primary" onClick={() => {
-                    setSheetColumns(companyId, viewing.id, { codeColumn: codeCol, descColumn: descCol, extraColumns: extraCols })
-                    setPrimarySheet(companyId, viewing.id, viewing.sheetName)
-                    setPrimarySheetIdState(viewing.id)
-                    setSuccess(`✓ Columnas guardadas y "${viewing.sheetName}" marcada como DATA principal.`)
-                  }}
-                    leftIcon={<Star className="w-4 h-4" />}>
-                    Usar como DATA
-                  </Button>
                 </div>
                 <DataTable
                   headers={viewing.headers}
@@ -2190,6 +2250,14 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                 />
               </>
             )}
+          </div>
+        ) : loadingView ? (
+          /* ── Abriendo una tabla: esqueleto en vez de una pantalla vacía ── */
+          <div className="pb-4 space-y-3" aria-live="polite">
+            <p className="flex items-center gap-2 text-sm font-semibold text-[var(--color-text-2)] px-1">
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Abriendo la tabla…
+            </p>
+            <SkeletonList rows={5} label="Abriendo la tabla…" />
           </div>
         ) : (
           /* ── Modo normal: subir + listar ── */
