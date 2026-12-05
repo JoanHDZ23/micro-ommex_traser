@@ -4,7 +4,7 @@ import {
   X, Upload, FileSpreadsheet, Loader2, ExternalLink, Trash2, Download,
   CheckCircle2, AlertCircle, Table2, FileText, Eye, ArrowLeft,
   Pencil, Save, Plus, Database, RefreshCw, FilePlus, PackagePlus, Filter,
-  Star, LayoutGrid, List, Package, SlidersHorizontal, ScanLine, Lock, Camera,
+  Star, LayoutGrid, List, Package, SlidersHorizontal, ScanLine, Lock, Camera, Search,
 } from 'lucide-react'
 import { effectiveQtyMode, getPrimarySheetId, getSheetColumns, hasSheetColumns, parseExpectedQty, rowStatus, setPrimarySheet, setSheetColumns, type CountStatus, type QtyMode } from '../lib/db-settings'
 import { apiRequest, fileToBase64, syncSheetToGoogle, warmSheetCache, type CompanySheet, type Operation, type ParsedTable, type SheetData } from '../lib/api'
@@ -13,7 +13,8 @@ import { useTracerFeatures } from '../lib/tracer-features'
 import { BarcodeScanner } from './BarcodeScanner'
 import { ActionMenu, type ActionMenuItem } from './ActionMenu'
 import { SCAN_PRIORITY, useHardwareScanner } from '../lib/hardware-scanner'
-import { Button, Card, EmptyState, ErrorState, Input, LoadingState, ModalSurface, SearchField, SectionHeader, useConfirm } from './ui'
+import { SheetListCard } from './sheets/SheetListCard'
+import { Button, EmptyState, ErrorState, Input, LoadingState, ModalSurface, SearchField, SectionHeader, SkeletonList, useConfirm } from './ui'
 import { adjustReceived, flushReceived, getReceived, receivedKey, useActiveScope, useReceivedMap } from '../lib/received-store'
 import { rowMarkKeys, type RowMark } from '../lib/mark-keys'
 import { isSearchActive, markBlockReason } from '../lib/mark-guard'
@@ -1072,6 +1073,8 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
   // Listado de sheets existentes
   const [sheets, setSheets] = useState<CompanySheet[]>([])
   const [loadingList, setLoadingList] = useState(false)
+  // La última carga del listado falló (solo para mostrarlo; los datos no cambian).
+  const [listFailed, setListFailed] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   // Búsqueda dentro del listado de tablas (por nombre de tabla o archivo origen).
   const [sheetSearch, setSheetSearch] = useState('')
@@ -1427,6 +1430,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
       const ids = new Set((res.sheets ?? []).map((s) => s.id))
       const merged = [...(res.sheets ?? []), ...local.filter((l) => !ids.has(l.id))]
       setSheets(merged)
+      setListFailed(false)
       // Si el registro tiene una DATA fijada, entra directo a su visor.
       if (initialSheetId && !autoOpenedRef.current && !viewing) {
         const target = merged.find((s) => s.id === initialSheetId)
@@ -1435,6 +1439,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
     } catch {
       // Sin backend: mostrar solo las locales para poder probar
       setSheets(local)
+      setListFailed(true)
     } finally { setLoadingList(false) }
   }
 
@@ -2227,34 +2232,32 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
             {primarySheet ? (() => {
               const summary = columnSummary(primarySheet)
               return (
-                <section className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50/80 to-[var(--color-surface)] p-4 space-y-3">
+                <section aria-label="DATA principal" className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 space-y-3">
                   <div className="flex items-start gap-3">
-                    <div className="w-11 h-11 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center flex-shrink-0">
-                      <Star className="w-5 h-5 fill-amber-500 text-amber-500" />
+                    <div className="w-11 h-11 rounded-xl bg-amber-100 flex items-center justify-center flex-shrink-0">
+                      <Star className="w-5 h-5 fill-amber-500 text-amber-500" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700">DATA principal</p>
-                      <p className="text-base font-bold text-[var(--color-text)] truncate">{primarySheet.sheetName}</p>
-                      <p className="text-[11px] text-[var(--color-text-3)]">{primarySheet.rowCount} filas · {primarySheet.columns.length} columnas</p>
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">DATA principal</p>
+                      <p className="text-base font-bold leading-snug text-[var(--color-text)] break-words">{primarySheet.sheetName}</p>
+                      <p className="mt-0.5 text-xs text-[var(--color-text-2)] flex items-start gap-1">
+                        <ScanLine className="w-3.5 h-3.5 flex-shrink-0 mt-px text-amber-700" aria-hidden="true" />
+                        <span>{primarySheet.rowCount.toLocaleString('es-CO')} filas · aquí busca el gatillo SCAN desde cualquier pantalla.</span>
+                      </p>
                     </div>
                   </div>
 
                   {/* Columnas configuradas: así se ve al instante si algo cambió */}
-                  <div className={`flex items-start gap-2 p-2.5 rounded-xl text-[11px] ${summary.ok ? 'bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-2)]' : 'bg-red-50 border border-red-200 text-red-700'}`}>
-                    <SlidersHorizontal className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                  <div className={`flex items-start gap-2 px-2.5 py-2 rounded-xl text-xs ${summary.ok ? 'bg-[var(--color-surface)] border border-amber-200 text-[var(--color-text-2)]' : 'bg-red-50 border border-red-200 text-red-700 font-semibold'}`}>
+                    <SlidersHorizontal className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" aria-hidden="true" />
                     <span className="flex-1">{summary.text}</span>
                   </div>
 
-                  <p className="text-[11px] text-[var(--color-text-3)] flex items-start gap-1.5">
-                    <ScanLine className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 text-amber-600" />
-                    El gatillo SCAN de la PDA busca en esta tabla desde cualquier pantalla y muestra el resultado en una ventana.
-                  </p>
-
                   <div className="grid grid-cols-2 gap-2">
-                    <Button variant="secondary" size="sm" leftIcon={<Eye className="w-4 h-4" />} onClick={() => void handleView(primarySheet)}>
+                    <Button variant="primary" leftIcon={<Eye className="w-4 h-4" />} onClick={() => void handleView(primarySheet)}>
                       Abrir tabla
                     </Button>
-                    <Button variant={summary.ok ? 'secondary' : 'primary'} size="sm" leftIcon={<SlidersHorizontal className="w-4 h-4" />}
+                    <Button variant={summary.ok ? 'secondary' : 'danger'} leftIcon={<SlidersHorizontal className="w-4 h-4" />}
                       onClick={() => void openColumnConfig(primarySheet)}>
                       {summary.ok ? 'Columnas' : 'Configurar columnas'}
                     </Button>
@@ -2263,12 +2266,12 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                 </section>
               )
             })() : sheets.length > 0 ? (
-              <section className="rounded-2xl border-2 border-dashed border-amber-300 p-4 flex items-start gap-3">
-                <Star className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
+              <section className="rounded-2xl border-2 border-dashed border-amber-400 bg-amber-50/60 p-4 flex items-start gap-3">
+                <Star className="w-6 h-6 text-amber-500 flex-shrink-0" aria-hidden="true" />
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[var(--color-text)]">Elige tu DATA principal</p>
-                  <p className="text-[11px] text-[var(--color-text-3)] mt-0.5">
-                    Es la tabla donde busca el gatillo SCAN de la PDA. Toca la ⭐ de una de tus tablas.
+                  <p className="text-[15px] font-bold text-[var(--color-text)]">Elige tu DATA principal</p>
+                  <p className="text-sm text-[var(--color-text-2)] mt-0.5">
+                    Es la tabla donde busca el gatillo SCAN de la PDA. Sin ella, lo que escanees no se encuentra. Toca la ⭐ de una de tus tablas.
                   </p>
                 </div>
               </section>
@@ -2284,13 +2287,13 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
             <div role="tablist" aria-label="Base de datos" className="grid grid-cols-2 gap-1 p-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)]">
               {([
                 { id: 'tablas', label: `Mis tablas${sheets.length ? ` (${sheets.length})` : ''}`, icon: <Table2 className="w-4 h-4" /> },
-                { id: 'importar', label: preview ? 'Importar · revisar' : 'Importar documento', icon: <Upload className="w-4 h-4" /> },
+                { id: 'importar', label: preview ? 'Importar (revisar)' : 'Importar', icon: <Upload className="w-4 h-4" /> },
               ] as const).map((t) => (
                 <button key={t.id} type="button" role="tab" aria-selected={listTab === t.id}
                   onClick={() => setListTab(t.id)}
-                  className={`flex items-center justify-center gap-1.5 py-2.5 rounded-lg text-sm font-semibold transition-colors ${listTab === t.id
+                  className={`flex items-center justify-center gap-1.5 min-h-[44px] px-2 rounded-lg text-sm font-semibold transition-colors ${listTab === t.id
                     ? 'bg-[var(--color-surface)] text-[var(--color-primary)] shadow-sm'
-                    : 'text-[var(--color-text-3)] hover:text-[var(--color-text)]'}`}>
+                    : 'text-[var(--color-text-2)] hover:text-[var(--color-text)]'}`}>
                   {t.icon} {t.label}
                 </button>
               ))}
@@ -2474,7 +2477,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
               <SectionHeader
                 eyebrow="Tus tablas"
                 title="Tablas importadas"
-                subtitle={sheets.length > 0 ? `${sheets.length} tabla(s) guardada(s)` : undefined}
+                subtitle={sheets.length > 0 ? `${sheets.length} tabla(s) · toca una para abrirla, ⭐ para hacerla principal` : undefined}
                 actions={(loadingList || loadingView) ? <LoadingState inline size="sm" label="" /> : undefined}
               />
 
@@ -2490,7 +2493,26 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                 />
               )}
 
-              {!loadingList && sheets.length === 0 && (
+              {/* Cargando por primera vez: tarjetas de ejemplo en vez de un vacío */}
+              {loadingList && sheets.length === 0 && <SkeletonList rows={3} label="Cargando tus tablas…" />}
+
+              {/* No se pudo consultar el servidor */}
+              {!loadingList && listFailed && sheets.length === 0 && (
+                <ErrorState
+                  title="No pudimos cargar tus tablas"
+                  message="Revisa la conexión a internet. Si el servidor está iniciando, espera unos segundos y vuelve a intentar."
+                  onRetry={() => void loadSheets()}
+                />
+              )}
+              {!loadingList && listFailed && sheets.length > 0 && (
+                <div role="status" className="flex items-start gap-2 p-3 rounded-[var(--radius-lg)] bg-amber-50 border border-amber-200 text-amber-900 text-sm">
+                  <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
+                  <span className="flex-1">Sin conexión con el servidor: solo ves las tablas guardadas en este equipo.</span>
+                  <button type="button" onClick={() => void loadSheets()} className="font-semibold underline flex-shrink-0 min-h-[32px]">Reintentar</button>
+                </div>
+              )}
+
+              {!loadingList && !listFailed && sheets.length === 0 && (
                 <div className="space-y-3">
                   <EmptyState
                     icon={<FileText className="w-8 h-8 mx-auto" />}
@@ -2505,9 +2527,12 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
 
               {/* Sin coincidencias de búsqueda (pero sí hay tablas) */}
               {!loadingList && sheets.length > 0 && filteredSheets.length === 0 && (
-                <div className="text-center py-6 text-sm text-[var(--color-text-3)]">
-                  Sin coincidencias para “{sheetSearch}”.
-                </div>
+                <EmptyState
+                  icon={<Search className="w-8 h-8" />}
+                  title={`Ninguna tabla se llama “${sheetSearch}”`}
+                  description="Prueba con otra palabra o borra la búsqueda."
+                  action={<Button variant="secondary" onClick={() => setSheetSearch('')}>Borrar búsqueda</Button>}
+                />
               )}
 
               {/* Archivo para "Agregar Excel a esta tabla" (menú ⋮ de cada tabla) */}
@@ -2518,7 +2543,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                   const isPrimary = primarySheetId === s.id
                   const summary = columnSummary(s)
                   const menuItems: ActionMenuItem[] = [
-                    { key: 'view', label: 'Ver / Editar', icon: <Eye className="w-4 h-4 text-[var(--color-primary)]" />, onSelect: () => void handleView(s) },
+                    { key: 'view', label: 'Abrir tabla', icon: <Eye className="w-4 h-4 text-[var(--color-primary)]" />, onSelect: () => void handleView(s) },
                     { key: 'cols', label: 'Columnas', icon: <SlidersHorizontal className="w-4 h-4 text-[var(--color-primary)]" />, onSelect: () => void openColumnConfig(s) },
                     {
                       key: 'append',
@@ -2537,6 +2562,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                       : []),
                     {
                       key: 'download',
+                      separatorBefore: true,
                       label: downloadingId === s.id ? 'Descargando…' : 'Descargar Excel',
                       icon: downloadingId === s.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4 text-[var(--color-primary)]" />,
                       onSelect: () => void handleDownload(s),
@@ -2576,70 +2602,17 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                     },
                   ]
                   return (
-                  <Card key={s.id} padding="none" className="group overflow-hidden transition-all hover:shadow-md hover:border-emerald-300/60">
-                    <div className="flex items-center gap-1 pr-2">
-                    {/* Fila principal: clic en el cuerpo abre el visor */}
-                    <button
-                      type="button"
-                      onClick={() => void handleView(s)}
-                      className="flex-1 min-w-0 flex items-center gap-3.5 p-3.5 text-left"
-                    >
-                      <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-400 to-green-600 flex items-center justify-center text-white shadow-sm flex-shrink-0">
-                        <FileSpreadsheet className="w-5 h-5" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-bold text-[var(--color-text)] truncate">{s.sheetName}</p>
-                          {primarySheetId === s.id && (
-                            <span className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 flex-shrink-0">
-                              <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-500" /> DATA principal
-                            </span>
-                          )}
-                          {s.sheetUrl && (
-                            <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 flex-shrink-0">
-                              Drive
-                            </span>
-                          )}
-                          {s.syncPending && s.sheetUrl && (
-                            <span title="Los últimos cambios no llegaron a Google Sheets (menú ⋮ → Reintentar)"
-                              className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-300 flex-shrink-0">
-                              Sin sincronizar
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-3 mt-1 flex-wrap">
-                          <span className="inline-flex items-center gap-1 text-[11px] text-[var(--color-text-3)]">
-                            <Table2 className="w-3 h-3" /> {s.rowCount} filas
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-[11px] text-[var(--color-text-3)]">
-                            <Database className="w-3 h-3" /> {s.columns.length} columnas
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-[11px] text-[var(--color-text-3)]">
-                            {new Date(s.createdAt).toLocaleDateString()}
-                          </span>
-                        </div>
-                        <p className={`mt-1 text-[10px] truncate ${summary.ok ? 'text-[var(--color-text-3)]' : 'text-red-600 font-semibold'}`}>
-                          {summary.short}
-                        </p>
-                      </div>
-                    </button>
-
-                    {/* ⭐ directa: hacer / quitar DATA principal sin abrir el menú */}
-                    <button type="button" onClick={() => togglePrimarySheet(s)}
-                      aria-label={isPrimary ? `Quitar ${s.sheetName} como DATA principal` : `Hacer ${s.sheetName} la DATA principal`}
-                      title={isPrimary ? 'Quitar como principal' : 'Hacer principal'}
-                      className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 hover:bg-amber-50">
-                      <Star className={`w-5 h-5 ${isPrimary ? 'fill-amber-500 text-amber-500' : 'text-[var(--color-text-3)]'}`} />
-                    </button>
-
-                    {/* Menú de opciones (⋮): reemplaza la fila de botones que se veía apretada en móvil */}
-                    <ActionMenu
-                      label={`Opciones de ${s.sheetName}`}
-                      busy={downloadingId === s.id || deletingId === s.id}
-                      items={menuItems}
+                    <SheetListCard
+                      key={s.id}
+                      sheet={s}
+                      companyId={companyId}
+                      isPrimary={isPrimary}
+                      summary={summary}
+                      menuItems={menuItems}
+                      menuBusy={downloadingId === s.id || deletingId === s.id}
+                      onOpen={() => void handleView(s)}
+                      onTogglePrimary={() => togglePrimarySheet(s)}
                     />
-                    </div>
-                  </Card>
                   )
                 })}
               </div>
