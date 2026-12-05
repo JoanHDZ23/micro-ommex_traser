@@ -8,6 +8,8 @@ export interface ErrorStateProps {
   onRetry?: () => void
   /** Etiqueta del control de reintento. Por defecto 'Reintentar'. */
   retryLabel?: string
+  /** Título opcional en negrita sobre el mensaje (p. ej. "No se pudo cargar"). */
+  title?: string
 }
 
 /**
@@ -15,19 +17,22 @@ export interface ErrorStateProps {
  * muestra un icono, el mensaje y, cuando se pasa `onRetry`, un control de
  * reintento construido sobre el `Button` atómico. No contiene lógica de negocio.
  */
-export function ErrorState({ message, onRetry, retryLabel = 'Reintentar' }: ErrorStateProps) {
+export function ErrorState({ message, onRetry, retryLabel = 'Reintentar', title }: ErrorStateProps) {
   return (
     <div
       role="alert"
-      className="bg-red-50 text-red-700 rounded-[var(--radius)] p-3 flex flex-col gap-2"
+      className="bg-[var(--color-danger-bg)] text-[var(--color-danger)] border border-red-200 rounded-[var(--radius-lg)] p-3.5 flex flex-col gap-3"
     >
-      <div className="flex items-start gap-2">
-        <AlertCircle size={18} className="shrink-0 mt-0.5" aria-hidden="true" />
-        <p className="text-sm">{message}</p>
+      <div className="flex items-start gap-2.5">
+        <AlertCircle size={20} className="shrink-0 mt-0.5" aria-hidden="true" />
+        <div className="min-w-0">
+          {title && <p className="text-sm font-bold">{title}</p>}
+          <p className={`text-sm ${title ? 'opacity-90 mt-0.5' : ''}`}>{message}</p>
+        </div>
       </div>
       {onRetry && (
         <div>
-          <Button variant="secondary" size="sm" onClick={onRetry}>
+          <Button variant="secondary" size="md" onClick={onRetry}>
             {retryLabel}
           </Button>
         </div>

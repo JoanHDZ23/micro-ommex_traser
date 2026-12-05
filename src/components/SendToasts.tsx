@@ -7,7 +7,7 @@ import { AlertTriangle, CheckCircle2, Info, Loader2, Mail, MessageCircle, X, XCi
 import { dismissToast, useSendToasts, type SendToast } from '../lib/background-send'
 
 const STYLE: Record<SendToast['kind'], { box: string; icon: string }> = {
-  pending: { box: 'bg-white border-gray-200 text-gray-800', icon: 'text-[#128c7e]' },
+  pending: { box: 'bg-[var(--color-surface)] border-[var(--color-border)] text-[var(--color-text)]', icon: 'text-[var(--color-wa)]' },
   success: { box: 'bg-emerald-50 border-emerald-300 text-emerald-900', icon: 'text-emerald-600' },
   partial: { box: 'bg-amber-50 border-amber-300 text-amber-900', icon: 'text-amber-600' },
   error: { box: 'bg-red-50 border-red-300 text-red-900', icon: 'text-red-600' },
@@ -38,7 +38,7 @@ export function SendToasts() {
           key={t.id}
           role={t.kind === 'error' ? 'alert' : 'status'}
           aria-live={t.kind === 'error' ? 'assertive' : 'polite'}
-          className={`pointer-events-auto w-full max-w-md flex items-start gap-3 rounded-xl border px-3.5 py-3 shadow-lg ${STYLE[t.kind].box}`}
+          className={`ui-toast pointer-events-auto w-full max-w-md flex items-start gap-3 rounded-2xl border px-3.5 py-3 shadow-xl ${STYLE[t.kind].box}`}
         >
           <KindIcon t={t} />
           <div className="min-w-0 flex-1">
@@ -52,7 +52,7 @@ export function SendToasts() {
             {t.action && (
               <button type="button"
                 onClick={() => { const a = t.action; dismissToast(t.id); a?.run() }}
-                className="mt-1.5 text-xs font-bold underline underline-offset-2">
+                className="mt-2 min-h-[40px] px-3 rounded-lg bg-white/80 border border-black/10 text-xs font-bold">
                 {t.action.label}
               </button>
             )}
@@ -61,7 +61,7 @@ export function SendToasts() {
             type="button"
             onClick={() => dismissToast(t.id)}
             aria-label={t.kind === 'pending' ? 'Ocultar (el envío continúa)' : 'Cerrar notificación'}
-            className="w-7 h-7 -mr-1 -mt-0.5 rounded-full flex items-center justify-center opacity-60 hover:opacity-100 hover:bg-black/5 flex-shrink-0"
+            className="w-10 h-10 -mr-2 -my-1.5 rounded-full flex items-center justify-center opacity-60 hover:opacity-100 hover:bg-black/5 flex-shrink-0"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>

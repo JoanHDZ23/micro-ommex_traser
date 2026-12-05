@@ -18,15 +18,17 @@ export interface EmptyStateProps {
  */
 export function EmptyState({ icon, title, description, action }: EmptyStateProps) {
   return (
-    <div className="text-center py-12">
+    <div className="text-center py-12 px-6">
       {icon ? (
-        <div className="text-[var(--color-text-3)] mx-auto mb-3">{icon}</div>
+        <div className="w-16 h-16 rounded-2xl bg-[var(--color-primary-bg)] text-[var(--color-primary)] mx-auto mb-4 flex items-center justify-center [&>svg]:w-8 [&>svg]:h-8">
+          {icon}
+        </div>
       ) : null}
-      <p className="text-sm text-[var(--color-text-2)] font-medium">{title}</p>
+      <p className="text-base text-[var(--color-text)] font-semibold">{title}</p>
       {description ? (
-        <p className="text-xs text-[var(--color-text-3)] mt-1">{description}</p>
+        <p className="text-sm text-[var(--color-text-2)] mt-1 max-w-xs mx-auto">{description}</p>
       ) : null}
-      {action ? <div className="mt-4">{action}</div> : null}
+      {action ? <div className="mt-5 flex justify-center">{action}</div> : null}
     </div>
   )
 }

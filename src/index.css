@@ -134,6 +134,17 @@
   --chat-text: #0f172a;            /* texto dentro de las burbujas */
   --chat-meta: #64748b;            /* hora/estado */
   --chat-tick: #53bdeb;            /* check de "enviado" */
+  /* WhatsApp (acción "Enviar"): un solo token en vez de HEX sueltos. */
+  --color-wa: #128c7e;
+  --color-wa-dark: #0f7a6d;
+  --color-wa-bg: #e7f5f3;
+  /* Anillo de foco visible (teclado / PDA con flechas). */
+  --focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.45);
+  /* Alturas táctiles: mínimo cómodo con guantes y botón primario. */
+  --tap-min: 48px;
+  --tap-primary: 52px;
+  /* Altura de la barra inferior del registro (la mide WizardPage). */
+  --wizard-bar-h: 0px;
 }
 
 /* ── MODO OSCURO tokens completos ──────────────────── */
@@ -176,6 +187,8 @@
   --chat-text: #e2e8f0;
   --chat-meta: #94a3b8;
   --chat-tick: #53bdeb;
+  --color-wa-bg: rgba(18, 140, 126, 0.18);
+  --focus-ring: 0 0 0 3px rgba(96, 165, 250, 0.6);
 }
 
 body {
@@ -338,4 +351,59 @@ body,
   background-color: var(--chat-bubble-in);
   border: 1px solid var(--chat-bubble-in-border);
   color: var(--chat-text);
+}
+
+/* ── Interacción y accesibilidad (global) ─────────────────────────
+   Foco visible en TODO lo interactivo al navegar con teclado o con las
+   flechas de la PDA; sin anillo al tocar con el dedo. */
+:where(button, a, input, select, textarea, [role="button"], [tabindex]):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+html { -webkit-tap-highlight-color: transparent; }
+button, [role="button"] { touch-action: manipulation; }
+
+/* Animaciones suaves (se desactivan con prefers-reduced-motion). */
+@keyframes ui-sheet-up { from { transform: translateY(24px); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes ui-pop-in { from { transform: scale(.97); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes ui-fade-in { from { opacity: 0 } to { opacity: 1 } }
+@keyframes ui-toast-in { from { transform: translateY(-12px); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes ui-shimmer { 0% { background-position: -200% 0 } 100% { background-position: 200% 0 } }
+.ui-overlay { animation: ui-fade-in .16s ease-out both; }
+.ui-sheet { animation: ui-sheet-up .22s cubic-bezier(.2,.8,.2,1) both; }
+@media (min-width: 640px) { .ui-sheet { animation-name: ui-pop-in; } }
+.ui-toast { animation: ui-toast-in .2s ease-out both; }
+
+/* Skeleton de carga: bloque con brillo que recorre. */
+.ui-skeleton {
+  background-color: var(--color-border);
+  background-image: linear-gradient(90deg, transparent 0%, rgba(255,255,255,.55) 50%, transparent 100%);
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  animation: ui-shimmer 1.3s linear infinite;
+  border-radius: 8px;
+}
+:root[data-theme="dark"] .ui-skeleton {
+  background-image: linear-gradient(90deg, transparent 0%, rgba(255,255,255,.08) 50%, transparent 100%);
+}
+
+/* Barra de acciones inferior fija (pulgar): respeta el notch/gesto inferior. */
+.ui-action-bar { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+
+/* Contenido desplazable dentro de hojas/modales sin arrastrar la página. */
+.ui-scroll { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+/* Fila horizontal desplazable sin barra visible (chips de datos). */
+.ui-no-scrollbar { scrollbar-width: none; }
+.ui-no-scrollbar::-webkit-scrollbar { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* Los spinners siguen girando: indican trabajo en curso, no decoran. */
+  .animate-spin { animation-duration: 1s !important; animation-iteration-count: infinite !important; }
 }

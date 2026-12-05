@@ -28,9 +28,9 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
     'bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-light)] hover:brightness-110 active:brightness-95',
   secondary:
-    'bg-[var(--color-surface)] text-[var(--color-text)] border border-[var(--color-border)] hover:bg-gray-50 active:bg-gray-100',
+    'bg-[var(--color-surface)] text-[var(--color-text)] border border-[var(--color-border)] hover:bg-[var(--color-bg)] active:bg-[var(--color-border)]',
   ghost:
-    'bg-transparent text-[var(--color-text)] hover:bg-gray-100 active:bg-gray-200',
+    'bg-transparent text-[var(--color-text)] hover:bg-[var(--color-bg)] active:bg-[var(--color-border)]',
   danger:
     'bg-[var(--color-danger)] text-white hover:brightness-110 active:brightness-95',
   success:
@@ -38,18 +38,18 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 }
 
 /**
- * Mapa de tamaño → clases Tailwind. `md` y `lg` fijan `min-h-[44px]` para
+ * Mapa de tamaño → clases Tailwind. `md` (48 px) y `lg` (52 px) fijan la altura mínima para
  * cumplir el área táctil mínima (requisito 5.4).
  */
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'min-h-[32px] px-3 py-1.5 text-xs gap-1.5',
-  md: 'min-h-[44px] px-4 py-2 text-sm gap-2',
-  lg: 'min-h-[44px] px-6 py-3 text-base gap-2',
+  sm: 'min-h-[36px] px-3 py-1.5 text-xs gap-1.5',
+  md: 'min-h-[var(--tap-min)] px-4 py-2 text-sm gap-2',
+  lg: 'min-h-[var(--tap-primary)] px-6 py-3 text-base font-semibold gap-2',
 }
 
 const BASE_CLASSES =
   'inline-flex items-center justify-center font-medium rounded-[var(--radius)] ' +
-  'transition-all select-none ' +
+  'transition-[background-color,filter,transform,box-shadow] duration-150 select-none active:scale-[0.98] ' +
   'focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40 focus-visible:outline-none ' +
   'disabled:opacity-50 disabled:cursor-not-allowed'
 

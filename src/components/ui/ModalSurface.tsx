@@ -27,9 +27,9 @@ export interface ModalSurfaceProps {
  * Mapa de tamaño → clases de ancho del panel.
  */
 const SIZE_CLASSES: Record<NonNullable<ModalSurfaceProps['size']>, string> = {
-  sm: 'w-full max-w-sm rounded-2xl',
-  md: 'w-full max-w-md rounded-2xl',
-  lg: 'w-full max-w-2xl rounded-2xl',
+  sm: 'w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl',
+  md: 'w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl',
+  lg: 'w-full sm:max-w-2xl rounded-t-2xl sm:rounded-2xl',
   full: 'w-full h-full max-w-none rounded-none',
 }
 
@@ -71,11 +71,13 @@ export function ModalSurface({
   const labelled = title ? { 'aria-labelledby': titleId } : { 'aria-label': 'Diálogo' }
 
   const bodyScrollClass =
-    size === 'full' ? 'flex-1 overflow-y-auto' : 'overflow-y-auto max-h-[70vh]'
+    size === 'full' ? 'ui-scroll flex-1 overflow-y-auto' : 'ui-scroll overflow-y-auto min-h-0 flex-1'
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
+      className={`ui-overlay fixed inset-0 z-50 flex justify-center bg-black/55 ${
+        size === 'full' ? 'items-stretch p-0' : 'items-end sm:items-center p-0 sm:p-4'
+      }`}
       onClick={handleOverlayClick}
     >
       <div
@@ -84,15 +86,20 @@ export function ModalSurface({
         aria-modal="true"
         tabIndex={-1}
         {...labelled}
-        className={`flex flex-col bg-[var(--color-surface)] shadow-xl focus:outline-none ${SIZE_CLASSES[size]} ${
-          size === 'full' ? '' : 'max-h-[90vh]'
+        className={`flex flex-col bg-[var(--color-surface)] shadow-2xl focus:outline-none ${SIZE_CLASSES[size]} ${
+          size === 'full' ? '' : 'ui-sheet max-h-[92dvh] sm:max-h-[90vh]'
         }`}
       >
-        <div className="flex items-start gap-3 p-4">
+        {size !== 'full' && (
+          <div className="sm:hidden flex justify-center pt-2" aria-hidden="true">
+            <span className="w-10 h-1.5 rounded-full bg-[var(--color-border-strong)]" />
+          </div>
+        )}
+        <div className="flex items-center gap-3 pl-4 pr-2 py-2">
           {title ? (
             <h2
               id={titleId}
-              className="min-w-0 flex-1 text-lg font-bold text-[var(--color-text)]"
+              className="min-w-0 flex-1 text-base sm:text-lg font-bold text-[var(--color-text)]"
             >
               {title}
             </h2>
@@ -103,7 +110,7 @@ export function ModalSurface({
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="flex-shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-lg text-[var(--color-text)] hover:bg-gray-100 focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40 focus-visible:outline-none"
+            className="flex-shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full text-[var(--color-text-2)] hover:bg-[var(--color-bg)] active:bg-[var(--color-border)] transition-colors focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40 focus-visible:outline-none"
           >
             <X size={20} aria-hidden="true" />
           </button>
@@ -111,7 +118,7 @@ export function ModalSurface({
 
         <div className={`px-4 ${bodyScrollClass}`}>{children}</div>
 
-        {footer ? <div className="p-4">{footer}</div> : null}
+        {footer ? <div className="ui-action-bar px-4 pt-3 border-t border-[var(--color-border)]">{footer}</div> : <div className="ui-action-bar" aria-hidden="true" />}
       </div>
     </div>
   )
