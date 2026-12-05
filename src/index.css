@@ -410,4 +410,4 @@ button, [role="button"] { touch-action: manipulation; }
 
 /* El botón flotante de escaneo no tapa hojas/modales abiertos (su cierre, sus
    botones). Navegadores sin :has() simplemente lo siguen mostrando. */
-body:has([aria-modal="true"]) .scan-fab { opacity: 0; pointer-events: none; }
+body:has([aria-modal="true"]) .scan-fab, body:has([data-ui-sheet]) .scan-fab { opacity: 0; pointer-events: none; }

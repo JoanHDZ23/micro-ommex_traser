@@ -13,7 +13,7 @@ import { useTracerFeatures } from '../lib/tracer-features'
 import { BarcodeScanner } from './BarcodeScanner'
 import { ActionMenu, type ActionMenuItem } from './ActionMenu'
 import { SCAN_PRIORITY, useHardwareScanner } from '../lib/hardware-scanner'
-import { Button, Card, EmptyState, ErrorState, Input, LoadingState, ModalSurface, SearchField, SectionHeader } from './ui'
+import { Button, Card, EmptyState, ErrorState, Input, LoadingState, ModalSurface, SearchField, SectionHeader, useConfirm } from './ui'
 import { adjustReceived, flushReceived, getReceived, receivedKey, useActiveScope, useReceivedMap } from '../lib/received-store'
 import { rowMarkKeys, type RowMark } from '../lib/mark-keys'
 import { isSearchActive, markBlockReason } from '../lib/mark-guard'
@@ -284,12 +284,18 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
   // Al abrir la tabla se trae el estado actual (otro equipo pudo cerrarlo).
   useEffect(() => { if (serverMarks && companyId) void refreshCountSessions(companyId) }, [serverMarks, companyId, sheetId])
   const [countBusy, setCountBusy] = useState(false)
+  // Confirmación propia (hoja inferior) en lugar de window.confirm.
+  const [confirmUi, askConfirm] = useConfirm()
   // Marcas hechas sin conexión que aún no llegaron al servidor.
   const pendingMarks = usePendingMarks()
   const toggleCount = async () => {
     if (!serverMarks || !sheetId) return
     const action = countClosed ? 'open' : 'close'
-    if (action === 'close' && !window.confirm('¿Cerrar el conteo de esta tabla? Nadie podrá marcar hasta que se vuelva a abrir.')) return
+    if (action === 'close' && !(await askConfirm({
+      title: '¿Cerrar el conteo de esta tabla?',
+      message: <><p>Nadie podrá marcar ni quitar marcas hasta que se vuelva a abrir.</p><p>Las marcas hechas hasta ahora no se borran.</p></>,
+      confirmLabel: 'Cerrar conteo',
+    }))) return
     setCountBusy(true); setMarkError(null)
     try { await changeCountSession(companyId!, sheetId, action) }
     catch (e) { setMarkError(e instanceof Error && e.message ? e.message : 'No se pudo cambiar el conteo.') }
@@ -469,6 +475,7 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
 
   return (
     <div className="space-y-2">
+      {confirmUi}
 
       {markError && (
         <p role="alert" className="text-xs text-red-600 px-1">{markError}</p>
@@ -1198,6 +1205,8 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
   const [extraColsModalOpen, setExtraColsModalOpen] = useState(false)
   // Pestaña de la vista principal: tus tablas o importar un documento.
   const [listTab, setListTab] = useState<'tablas' | 'importar'>('tablas')
+  // Confirmaciones (eliminar tabla) como hoja inferior en vez de window.confirm.
+  const [confirmUi, askConfirm] = useConfirm()
   // Al elegir un archivo se pasa a la pestaña de importar (para revisarlo).
   useEffect(() => { if (preview || parsing) setListTab('importar') }, [preview, parsing])
 
@@ -1871,7 +1880,14 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
   }
 
   const handleDelete = async (sheet: CompanySheet) => {
-    if (!confirm(`¿Eliminar la tabla "${sheet.sheetName}"?`)) return
+    if (!(await askConfirm({
+      title: `¿Eliminar la tabla “${sheet.sheetName}”?`,
+      message: <>
+        <p>Se borran la tabla y sus {sheet.rowCount} fila(s) en todos los equipos. Esta acción no se puede deshacer.</p>
+        {sheet.id === primarySheetId && <p className="font-semibold text-[var(--color-danger)]">Es tu DATA principal: el gatillo SCAN dejará de encontrar sus productos.</p>}
+      </>,
+      confirmLabel: 'Eliminar tabla',
+    }))) return
     setDeletingId(sheet.id)
     // Tabla local (modo prueba)
     if (deleteLocalTable(companyId, sheet.id)) {
@@ -2637,6 +2653,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
   return (
     <>
       {Shell({ children: body })}
+      {confirmUi}
 
       {/* ── Modal: destino para traer productos del documento a los registros ── */}
       {bringRows && (

@@ -52,3 +52,5 @@ export {
 } from './SettingsList'
 export { Skeleton, SkeletonList } from './Skeleton'
 export type { SkeletonProps, SkeletonListProps } from './Skeleton'
+export { useConfirm } from './ConfirmDialog'
+export type { ConfirmOptions } from './ConfirmDialog'
