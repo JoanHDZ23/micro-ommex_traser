@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
-  AlertTriangle, ArrowLeft, Camera, CheckCircle2, CheckSquare, ClipboardList, Filter, FolderInput, Loader2, Minus, Package, Plus, ScanLine, Search,
+  AlertTriangle, ArrowLeft, Camera, CheckCircle2, CheckSquare, ClipboardList, Filter, FolderInput, Loader2, Lock, Minus, Package, Plus, ScanLine, Search,
   Square, Volume2, VolumeX, WifiOff, X,
 } from 'lucide-react'
 import { Modal } from './ui'
@@ -718,12 +718,12 @@ export function ScanLookupModal() {
         <div className="space-y-2">
           {saveError && <p role="alert" className="text-xs text-red-600">{saveError}</p>}
           {countClosed && (
-            <p role="status" className="text-xs text-red-700">El conteo está cerrado: no se puede marcar hasta abrirlo en Base de datos.</p>
+            <CountClosedNotice />
           )}
           <div className="flex items-center gap-2">
             {currentQty > 0 && (
               <button type="button" onClick={() => void save(-currentQty)} disabled={busy || countClosed}
-                className="px-3 py-2.5 rounded-xl border border-red-200 text-red-600 text-sm font-medium disabled:opacity-50">
+                className="min-h-11 px-3 py-2.5 rounded-xl border border-red-200 text-red-600 text-sm font-medium disabled:opacity-50">
                 Desmarcar
               </button>
             )}
@@ -756,7 +756,7 @@ export function ScanLookupModal() {
         // Selección múltiple: marcar / desmarcar todas las filas elegidas.
         <div className="space-y-2">
           {countClosed && (
-            <p role="status" className="text-xs text-red-700">El conteo está cerrado: no se puede marcar hasta abrirlo en Base de datos.</p>
+            <CountClosedNotice />
           )}
           <div className="flex items-center gap-2">
             {toUnmark.length > 0 && (
@@ -1003,9 +1003,18 @@ export function ScanLookupModal() {
         )}
 
         {status === 'no-data' && (
-          <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-            <p>No hay una DATA principal ⭐. Ve a Base de datos, abre el menú ⋮ de una tabla y elige "Hacer principal".</p>
+          <div role="status" className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-3">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5 text-amber-600" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-sm font-bold">Falta elegir la DATA principal ⭐</p>
+                <p className="text-sm mt-0.5">Es la tabla donde se buscan los códigos que escaneas. En Base de datos, toca la ⭐ de una de tus tablas.</p>
+              </div>
+            </div>
+            <button type="button" onClick={() => { close(); navigate('/documentos') }}
+              className="w-full min-h-[48px] rounded-xl bg-amber-600 text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99]">
+              Ir a Base de datos
+            </button>
           </div>
         )}
 
@@ -1297,5 +1306,18 @@ export function ScanLookupModal() {
       </div>
     </Modal>
     </>
+  )
+}
+
+/** Aviso visible de conteo cerrado (sobre los botones de marcar, que quedan bloqueados). */
+function CountClosedNotice() {
+  return (
+    <div role="status" className="flex items-start gap-2.5 p-3 rounded-xl bg-red-50 border border-red-200 text-red-800">
+      <Lock className="w-5 h-5 flex-shrink-0 mt-0.5" aria-hidden="true" />
+      <div className="min-w-0">
+        <p className="text-sm font-bold">Conteo cerrado</p>
+        <p className="text-xs mt-0.5">No se puede marcar hasta abrirlo en Base de datos.</p>
+      </div>
+    </div>
   )
 }
