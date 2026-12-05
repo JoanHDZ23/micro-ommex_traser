@@ -739,7 +739,7 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
 
       {/* ── Filtrar por estado: una sola fila desplazable ── */}
       {(showStatus || (serverMarks && (pendingMarks > 0 || me))) && (
-        <div className="ui-no-scrollbar -mx-1.5 p-1.5 flex items-center gap-1.5 overflow-x-auto" role="group" aria-label="Filtrar por estado">
+        <div className="ui-no-scrollbar ui-fade-x -mx-1.5 p-1.5 pr-6 flex items-center gap-1.5 overflow-x-auto" role="group" aria-label="Filtrar por estado">
           {serverMarks && pendingMarks > 0 && (
             <button type="button" onClick={requestSyncSoon}
               title="Marcas hechas sin conexión. Se envían solas al volver la señal; toca para reintentar."
@@ -2359,7 +2359,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
             <div role="tablist" aria-label="Base de datos" className="grid grid-cols-2 gap-1 p-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)]">
               {([
                 { id: 'tablas', label: `Mis tablas${sheets.length ? ` (${sheets.length})` : ''}`, icon: <Table2 className="w-4 h-4" /> },
-                { id: 'importar', label: preview ? 'Importar (revisar)' : 'Importar', icon: <Upload className="w-4 h-4" /> },
+                { id: 'importar', label: 'Importar', icon: <Upload className="w-4 h-4" />, pending: !!preview },
               ] as const).map((t) => (
                 <button key={t.id} type="button" role="tab" aria-selected={listTab === t.id}
                   onClick={() => setListTab(t.id)}
@@ -2367,6 +2367,9 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                     ? 'bg-[var(--color-surface)] text-[var(--color-primary)] shadow-sm'
                     : 'text-[var(--color-text-2)] hover:text-[var(--color-text)]'}`}>
                   {t.icon} {t.label}
+                  {'pending' in t && t.pending && (
+                    <span className="w-2 h-2 rounded-full bg-amber-500" aria-label="Importación pendiente de revisar" />
+                  )}
                 </button>
               ))}
             </div>

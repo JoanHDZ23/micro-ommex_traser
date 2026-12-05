@@ -12,7 +12,11 @@ export function useBottomBarRef(): (el: HTMLElement | null) => void {
     observer.current?.disconnect()
     observer.current = null
     const root = document.documentElement
-    if (!el) { root.style.setProperty('--wizard-bar-h', '0px'); return }
+    if (!el) { root.style.setProperty('--wizard-bar-h', '0px'); delete root.dataset.bottomBar; return }
+    // Con una barra de acciones propia (importar/editar) el botón flotante de
+    // escaneo se oculta: taparía campos del formulario y la barra ya tiene sus
+    // botones. El gatillo SCAN de la PDA sigue funcionando.
+    root.dataset.bottomBar = 'on'
     const publish = () => root.style.setProperty('--wizard-bar-h', `${el.offsetHeight}px`)
     publish()
     if (typeof ResizeObserver !== 'undefined') {

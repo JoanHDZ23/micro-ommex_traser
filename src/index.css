@@ -411,3 +411,12 @@ button, [role="button"] { touch-action: manipulation; }
 /* El botón flotante de escaneo no tapa hojas/modales abiertos (su cierre, sus
    botones). Navegadores sin :has() simplemente lo siguen mostrando. */
 body:has([aria-modal="true"]) .scan-fab, body:has([data-ui-sheet]) .scan-fab { opacity: 0; pointer-events: none; }
+
+/* Fila desplazable: se desvanece a la derecha para indicar que hay más. */
+.ui-fade-x {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+/* Con barra de acciones propia (importar/editar tabla) se oculta el botón
+   flotante de escaneo; el gatillo SCAN de la PDA sigue activo. */
+html[data-bottom-bar='on'] .scan-fab { display: none !important; }
