@@ -407,3 +407,7 @@ button, [role="button"] { touch-action: manipulation; }
   /* Los spinners siguen girando: indican trabajo en curso, no decoran. */
   .animate-spin { animation-duration: 1s !important; animation-iteration-count: infinite !important; }
 }
+
+/* El botón flotante de escaneo no tapa hojas/modales abiertos (su cierre, sus
+   botones). Navegadores sin :has() simplemente lo siguen mostrando. */
+body:has([aria-modal="true"]) .scan-fab { opacity: 0; pointer-events: none; }

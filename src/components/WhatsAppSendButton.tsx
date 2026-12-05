@@ -227,7 +227,7 @@ export function WhatsAppSendButton({
         onClick={() => void handleClick()}
         disabled={disabled || picking || connecting}
         title={title ?? 'Enviar por WhatsApp'}
-        className={className ?? 'flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#128c7e] text-white text-[11px] font-semibold hover:bg-[#0f7a6d] disabled:opacity-50'}
+        className={className ?? 'flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-wa)] text-white text-[11px] font-semibold hover:bg-[var(--color-wa-dark)] disabled:opacity-50'}
       >
         {picking || connecting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
         {children ?? (connecting ? 'Conectando…' : 'Enviar')}
@@ -239,12 +239,12 @@ export function WhatsAppSendButton({
         onClose={cancelDest}
         z={97}
         title="¿A qué chats enviar?"
-        icon={<Send className="w-4 h-4 text-[#128c7e]" />}
+        icon={<Send className="w-4 h-4 text-[var(--color-wa)]" />}
         footer={
           <div className="flex items-center gap-2">
             <button onClick={cancelDest} className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-medium text-gray-600">Cancelar</button>
             <button onClick={confirmDest} disabled={total === 0}
-              className="flex-1 py-2.5 rounded-xl bg-[#128c7e] text-white font-semibold text-sm disabled:opacity-50 flex items-center justify-center gap-2">
+              className="flex-1 py-2.5 rounded-xl bg-[var(--color-wa)] text-white font-semibold text-sm disabled:opacity-50 flex items-center justify-center gap-2">
               <Send className="w-4 h-4" /> Enviar ({total})
             </button>
           </div>
@@ -263,8 +263,8 @@ export function WhatsAppSendButton({
             const on = selected.has(d.to)
             return (
               <button key={d.id} onClick={() => toggle(d.to)}
-                className={`w-full flex items-center gap-3 p-3 rounded-xl border transition-colors text-left ${on ? 'border-[#128c7e] bg-emerald-50' : 'border-gray-200 hover:bg-gray-50'}`}>
-                <div className={`w-5 h-5 rounded border flex items-center justify-center flex-shrink-0 ${on ? 'bg-[#128c7e] border-[#128c7e]' : 'border-gray-300'}`}>
+                className={`w-full flex items-center gap-3 p-3 rounded-xl border transition-colors text-left ${on ? 'border-[var(--color-wa)] bg-emerald-50' : 'border-gray-200 hover:bg-gray-50'}`}>
+                <div className={`w-5 h-5 rounded border flex items-center justify-center flex-shrink-0 ${on ? 'bg-[var(--color-wa)] border-[var(--color-wa)]' : 'border-gray-300'}`}>
                   {on && <CheckCircle2 className="w-4 h-4 text-white" />}
                 </div>
                 <div className="min-w-0">

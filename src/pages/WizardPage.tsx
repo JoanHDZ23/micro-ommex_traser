@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { AlertCircle, ArrowLeft, Activity, Camera, CheckCircle2, ClipboardPaste, Database, Edit3, FileText, Image as ImageIcon, ImagePlus, Link2, Loader2, Mail, MapPin, Mic, MessageCircle, Package, Pencil, Plus, QrCode, RefreshCw, RotateCw, Search, Send, SlidersHorizontal, Trash2, Wifi, WifiOff, X } from 'lucide-react'
-import { apiRequest, fetchPhotoForEdit, fileToBase64, makeClientKey, NetworkError, replacePhotoImage, searchInSheet, uploadPhotosBatch, uploadProductPhotosBatch, warmSheetCache, type CompanySheet, type LabelData, type Operation, type OperationType, type SheetSearchItem, type UploadPhotoResponse } from '../lib/api'
+import { AlertCircle, ArrowLeft, Activity, Calendar, Camera, CheckCircle2, ClipboardPaste, Database, Edit3, FileText, Image as ImageIcon, ImagePlus, Link2, Loader2, Mail, MapPin, Mic, MessageCircle, Package, Pencil, Plus, QrCode, RefreshCw, RotateCw, Search, Send, SlidersHorizontal, Trash2, Truck, User, Wifi, WifiOff, X } from 'lucide-react'
+import { apiRequest, readCachedOperationTypes, fetchPhotoForEdit, fileToBase64, makeClientKey, NetworkError, replacePhotoImage, searchInSheet, uploadPhotosBatch, uploadProductPhotosBatch, warmSheetCache, type CompanySheet, type LabelData, type Operation, type OperationType, type SheetSearchItem, type UploadPhotoResponse } from '../lib/api'
 import { CameraCapture, type MultiCaptureResult } from '../components/CameraCapture'
 import { SheetsModal } from '../components/SheetsModal'
 import { DbProductSearch } from '../components/DbProductSearch'
@@ -28,6 +28,7 @@ import { indexAfterRemove, rotateDataUrl } from '../lib/image-edit'
 import { getFrequentTemplates, saveTemplate, deleteTemplate, type TextTemplate } from '../lib/text-templates'
 import { GuideModal, type GuideStep } from '../components/GuideModal'
 import { compressImageToBase64 } from '../lib/image-compress'
+import { operationTypeLabel } from '../lib/constants'
 import { BarcodeScanner } from '../components/BarcodeScanner'
 import { SCAN_PRIORITY, useHardwareScanner } from '../lib/hardware-scanner'
 import { runSendInBackground, sendMany, notifyToast } from '../lib/background-send'
@@ -1725,6 +1726,22 @@ export function WizardPage() {
   const pendingGeneralPhotos = visibleGeneralPhotos.filter((p) => !p.uploaded)
   const stalledGeneralPhotos = pendingGeneralPhotos.filter((p) => (p.uploadAttempts ?? 0) >= 6)
   const syncingGeneralPhotos = pendingGeneralPhotos.length - stalledGeneralPhotos.length
+  // Altura real de la barra inferior fija: se publica en --wizard-bar-h para
+  // que el botón flotante de escaneo (Layout) quede justo encima, sin taparla.
+  const barObserverRef = useRef<ResizeObserver | null>(null)
+  const bottomBarRef = useCallback((el: HTMLDivElement | null) => {
+    barObserverRef.current?.disconnect()
+    barObserverRef.current = null
+    const root = document.documentElement
+    if (!el) { root.style.setProperty('--wizard-bar-h', '0px'); return }
+    const publish = () => root.style.setProperty('--wizard-bar-h', `${el.offsetHeight}px`)
+    publish()
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(publish)
+      ro.observe(el)
+      barObserverRef.current = ro
+    }
+  }, [])
   const unresolvedLocalPhotoKeys = useMemo(
     () => new Set(localPhotos.map((photo) => localMirrorKey(photo))),
     [localPhotos],
@@ -2697,67 +2714,127 @@ export function WizardPage() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <GuideModal storageKey="wizard" heading="Cómo registrar" steps={WIZARD_GUIDE} />
-      {/* WhatsApp-style dark header */}
-      <div className="flex-shrink-0 z-20 bg-white px-3 py-2.5 flex items-center gap-3 shadow-md">
-        <button onClick={goBack} className="w-8 h-8 flex items-center justify-center">
-          <ArrowLeft className="w-5 h-5 text-gray-600" />
-        </button>
-        <div className="flex-1 min-w-0">
-          <h2 className="text-sm font-semibold text-gray-800 truncate">{operation.trackingCode}</h2>
-          <div className="flex items-center gap-1 flex-wrap">
-            <span className="text-[11px] text-gray-500">{operation.operatorName}</span>
-            <span className="text-[11px] text-gray-400">·</span>
-            <button onClick={() => {
-              const newPlate = prompt('Placa / Detalle:', operation.vehiclePlate ?? '')
-              if (newPlate !== null) {
-                void apiRequest(`/operations/${trackingCode}`, { method: 'PATCH', body: { vehiclePlate: newPlate.trim().toUpperCase() } }).then(() => loadOperation())
-              }
-            }} className="text-[11px] text-gray-500 flex items-center gap-0.5 hover:text-[var(--color-primary)]">
-              {operation.operationType}{operation.vehiclePlate ? ` · ${operation.vehiclePlate}` : ''}
-              <Pencil className="w-2 h-2 opacity-40" />
-            </button>
-            <span className="text-[11px] text-gray-400">·</span>
-            <span className="text-[11px] text-gray-400">
-              {new Date(operation.createdAt ?? Date.now()).toLocaleDateString('es-CO', { day: '2-digit', month: '2-digit', year: '2-digit' })}
-            </span>
-            {(operation.destination || operation.locationName) && (
-              <>
-                <span className="text-[11px] text-gray-400">·</span>
-                <span className="text-[11px] text-rose-500 flex items-center gap-0.5">
-                  <MapPin className="w-2.5 h-2.5" />
-                  {operation.isTransfer && operation.origin
-                    ? `${operation.origin.name} → ${operation.destination?.name ?? operation.locationName}`
-                    : (operation.destination?.name ?? operation.locationName)}
+      {/* Cabecera del registro: identidad + estado + acciones principales.
+          Fila 1: volver, código y estado, ajustes, Enviar (WhatsApp).
+          Fila 2: datos del registro en chips (desplazables en pantallas angostas).
+          Fila 3 (en proceso): qué hay y qué falta para terminar. */}
+      <header className="flex-shrink-0 z-20 bg-[var(--color-surface)] border-b border-[var(--color-border)] shadow-sm">
+        <div className="flex items-center gap-1.5 pl-1 pr-2 pt-1.5">
+          <button onClick={goBack} aria-label="Volver"
+            className="w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0 hover:bg-[var(--color-bg)] active:bg-[var(--color-border)] transition-colors">
+            <ArrowLeft className="w-5 h-5 text-[var(--color-text)]" aria-hidden="true" />
+          </button>
+          <div className="flex-1 min-w-0">
+            <h2 className="text-[15px] leading-tight font-bold text-[var(--color-text)] truncate" title={operation.trackingCode}>
+              {operation.trackingCode}
+            </h2>
+            <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+              {isCompleted ? (
+                <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold flex-shrink-0"
+                  title={operation.completedAt ? `Finalizado el ${new Date(operation.completedAt).toLocaleString('es-CO')}` : undefined}>
+                  <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                  Completo{operation.completedAt ? ` · ${new Date(operation.completedAt).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}` : ''}
                 </span>
-              </>
-            )}
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold flex-shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+                  En proceso
+                </span>
+              )}
+              <span className="text-xs text-[var(--color-text-2)] truncate">
+                {operationTypeLabel(operation.operationType, readCachedOperationTypes(operation.companyId || getCompanyId()))}
+              </span>
+            </div>
           </div>
+          {/* Ajustes de este registro (marca de agua, etc.) */}
+          <button onClick={() => setShowRecordSettings(true)} title="Ajustes del registro" aria-label="Ajustes del registro"
+            className="w-11 h-11 rounded-full bg-[var(--color-bg)] hover:bg-[var(--color-border)] flex items-center justify-center flex-shrink-0 relative transition-colors">
+            <SlidersHorizontal className="w-5 h-5 text-[var(--color-text-2)]" aria-hidden="true" />
+            {!recordSettings.watermark && (
+              <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-amber-400 border-2 border-[var(--color-surface)]" title="Marca de agua desactivada" />
+            )}
+          </button>
+          {/* Botón verde Enviar: comparte el registro completo por WhatsApp */}
+          <button
+            onClick={() => void handleShareOperation()}
+            className="flex items-center gap-1.5 h-11 px-3.5 rounded-full bg-[var(--color-wa)] text-white text-sm font-semibold shadow-sm hover:bg-[var(--color-wa-dark)] active:scale-[0.97] transition flex-shrink-0"
+          >
+            <Send className="w-4 h-4" aria-hidden="true" />
+            Enviar
+          </button>
         </div>
-        {/* Ajustes de este registro (marca de agua, etc.) */}
-        <button onClick={() => setShowRecordSettings(true)} title="Ajustes del registro"
-          className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0 relative">
-          <SlidersHorizontal className="w-4 h-4 text-gray-600" />
-          {!recordSettings.watermark && (
-            <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 border border-white" title="Marca de agua desactivada" />
-          )}
-        </button>
-        {/* Botón verde Enviar: comparte el registro completo por WhatsApp */}
-        <button
-          onClick={() => void handleShareOperation()}
-          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#128c7e] text-white text-sm font-semibold shadow-sm hover:bg-[#0f7a6d] active:scale-[0.98] transition-colors flex-shrink-0"
-        >
-          <Send className="w-4 h-4" />
-          Enviar
-        </button>
-        {isCompleted ? (
-          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-medium"
-            title={operation.completedAt ? `Finalizado el ${new Date(operation.completedAt).toLocaleString('es-CO')}` : undefined}>
-            ✓ Completo{operation.completedAt ? ` · ${new Date(operation.completedAt).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}` : ''}
+
+        {/* Datos del registro en chips */}
+        <div className="ui-no-scrollbar flex items-center gap-1.5 overflow-x-auto px-3 pt-1.5 pb-2 text-xs text-[var(--color-text-2)] whitespace-nowrap">
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[var(--color-bg)]">
+            <User className="w-3.5 h-3.5 text-[var(--color-text-3)]" aria-hidden="true" />
+            {operation.operatorName}
           </span>
-        ) : (
-          <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-medium">En proceso</span>
-        )}
-      </div>
+          <button onClick={() => {
+            const newPlate = prompt('Placa / Detalle:', operation.vehiclePlate ?? '')
+            if (newPlate !== null) {
+              void apiRequest(`/operations/${trackingCode}`, { method: 'PATCH', body: { vehiclePlate: newPlate.trim().toUpperCase() } }).then(() => loadOperation())
+            }
+          }}
+            title="Editar placa / detalle"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[var(--color-bg)] hover:bg-[var(--color-primary-bg)] hover:text-[var(--color-primary)] transition-colors">
+            <Truck className="w-3.5 h-3.5 text-[var(--color-text-3)]" aria-hidden="true" />
+            {operation.vehiclePlate || 'Agregar placa'}
+            <Pencil className="w-3 h-3 opacity-50" aria-hidden="true" />
+          </button>
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[var(--color-bg)]">
+            <Calendar className="w-3.5 h-3.5 text-[var(--color-text-3)]" aria-hidden="true" />
+            {new Date(operation.createdAt ?? Date.now()).toLocaleDateString('es-CO', { day: '2-digit', month: '2-digit', year: '2-digit' })}
+          </span>
+          {(operation.destination || operation.locationName) && (
+            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-50 text-rose-600">
+              <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+              {operation.isTransfer && operation.origin
+                ? `${operation.origin.name} → ${operation.destination?.name ?? operation.locationName}`
+                : (operation.destination?.name ?? operation.locationName)}
+            </span>
+          )}
+        </div>
+
+        {/* Progreso: qué hay y qué falta para terminar (solo en proceso) */}
+        {!isCompleted && !selectMode && (() => {
+          const mediaCount = operation.photos.filter((p) => p.fileId !== 'note').length
+          const productPhotos = lbProducts.reduce((s, p) => s + p.photos.length, 0)
+          const productsWithoutPhotos = lbProducts.filter((p) => p.photos.length === 0).length
+          const pendingUploads = pendingGeneralPhotos.length
+          const hasContent = mediaCount + productPhotos + lbProducts.length > 0
+          return (
+            <div className="flex items-center gap-2 px-3 py-1.5 border-t border-[var(--color-border)] bg-[var(--color-bg)] text-[11px] overflow-x-auto ui-no-scrollbar whitespace-nowrap" aria-live="polite">
+              <span className={`inline-flex items-center gap-1 font-semibold ${mediaCount + productPhotos > 0 ? 'text-emerald-700' : 'text-[var(--color-text-2)]'}`}>
+                {mediaCount + productPhotos > 0 ? <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" /> : <Camera className="w-3.5 h-3.5" aria-hidden="true" />}
+                {mediaCount + productPhotos} foto(s)
+              </span>
+              <span className="text-[var(--color-text-3)]" aria-hidden="true">·</span>
+              <span className={`inline-flex items-center gap-1 font-semibold ${lbProducts.length > 0 ? 'text-emerald-700' : 'text-[var(--color-text-2)]'}`}>
+                <Package className="w-3.5 h-3.5" aria-hidden="true" />
+                {lbProducts.length} producto(s)
+              </span>
+              {productsWithoutPhotos > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">
+                  <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                  {productsWithoutPhotos} sin foto
+                </span>
+              )}
+              {pendingUploads > 0 && (
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold ${stalledGeneralPhotos.length > 0 ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'}`}>
+                  {stalledGeneralPhotos.length > 0
+                    ? <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />
+                    : <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                  {stalledGeneralPhotos.length > 0 ? `${stalledGeneralPhotos.length} sin subir` : `Subiendo ${pendingUploads}`}
+                </span>
+              )}
+              <span className="ml-auto pl-2 text-[var(--color-text-3)]">
+                {!hasContent ? 'Empieza con una foto o escanea' : pendingUploads > 0 ? 'Espera a que suban' : 'Listo para completar'}
+              </span>
+            </div>
+          )
+        })()}
+      </header>
 
       {/* Barra de acciones del modo selección (estilo WhatsApp) */}
       {selectMode && (
@@ -2850,14 +2927,14 @@ export function WizardPage() {
         {isCompleted && (
           <div className="space-y-2">
             {operation.completedAt && (
-              <div className="flex items-center justify-center gap-1.5 text-[11px] text-emerald-700 bg-emerald-50 rounded-lg py-1.5">
+              <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl py-2">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Finalizado el {new Date(operation.completedAt).toLocaleString('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
               </div>
             )}
             {/* Datos a incluir en el mensaje de WhatsApp */}
-            <div className="rounded-lg border border-gray-200 bg-gray-50 p-2">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400 mb-1.5">Datos a enviar al chat</p>
+            <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-2)] mb-2">Datos a incluir en el mensaje</p>
               <div className="flex flex-wrap gap-1.5">
                 {([
                   { key: 'tipo', label: 'Tipo' },
@@ -2873,7 +2950,8 @@ export function WizardPage() {
                       key={f.key}
                       type="button"
                       onClick={() => toggleHeaderField(f.key)}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors flex items-center gap-1 ${on ? 'bg-[#128c7e] border-[#128c7e] text-white' : 'bg-white border-gray-200 text-gray-500'}`}
+                      aria-pressed={on}
+                      className={`px-3 min-h-[36px] rounded-full text-xs font-semibold border transition-colors flex items-center gap-1 ${on ? 'bg-[var(--color-wa)] border-[var(--color-wa)] text-white' : 'bg-[var(--color-surface)] border-[var(--color-border-strong)] text-[var(--color-text-2)]'}`}
                     >
                       {on && <CheckCircle2 className="w-3 h-3" />}{f.label}
                     </button>
@@ -2882,19 +2960,19 @@ export function WizardPage() {
               </div>
             </div>
             <div className="flex gap-2">
-              <button onClick={() => void handleReopen()} disabled={uploading} className="flex-1 py-2 rounded-lg bg-white text-gray-600 text-xs font-medium flex items-center justify-center gap-1.5 border border-gray-200">
-                <Edit3 className="w-3.5 h-3.5" /> Editar
+              <button onClick={() => void handleReopen()} disabled={uploading} className="flex-1 h-12 rounded-xl bg-[var(--color-surface)] text-[var(--color-text)] text-sm font-semibold flex items-center justify-center gap-1.5 border border-[var(--color-border-strong)] active:scale-[0.98] transition">
+                <Edit3 className="w-4 h-4" aria-hidden="true" /> Editar
               </button>
-              <button onClick={() => void handleShareOperation()} disabled={uploading} className="flex-1 py-2 rounded-lg bg-[#128c7e] text-white text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-50">
-                <Send className="w-3.5 h-3.5" /> WhatsApp
+              <button onClick={() => void handleShareOperation()} disabled={uploading} className="flex-1 h-12 rounded-xl bg-[var(--color-wa)] hover:bg-[var(--color-wa-dark)] text-white text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition">
+                <Send className="w-4 h-4" aria-hidden="true" /> WhatsApp
               </button>
-              <button onClick={handleShareEmail} disabled={uploading} className="flex-1 py-2 rounded-lg bg-indigo-600 text-white text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-50">
-                <Mail className="w-3.5 h-3.5" /> Correo
+              <button onClick={handleShareEmail} disabled={uploading} className="flex-1 h-12 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition">
+                <Mail className="w-4 h-4" aria-hidden="true" /> Correo
               </button>
             </div>
             <button onClick={() => void openShareMatrix()} disabled={uploading}
-              className="w-full py-2 rounded-lg border border-[#128c7e] text-[#128c7e] text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-50">
-              <Send className="w-3.5 h-3.5" /> Enviar por partes a cada chat…
+              className="w-full h-11 rounded-xl border-2 border-[var(--color-wa)] text-[var(--color-wa)] bg-[var(--color-surface)] text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50">
+              <Send className="w-4 h-4" aria-hidden="true" /> Enviar por partes a cada chat…
             </button>
           </div>
         )}
@@ -2921,10 +2999,10 @@ export function WizardPage() {
         {operation.photos.length > 0 && (
           <section className="space-y-2">
             <div className="flex items-center justify-between">
-              <h4 className="text-[10px] font-semibold text-gray-500 uppercase">Fotos ({operation.photos.length})</h4>
+              <h4 className="text-xs font-bold text-[var(--color-text-2)] uppercase tracking-wide">Fotos ({operation.photos.length})</h4>
               {!selectMode && operation.photos.length > 0 && (
                 <button onClick={() => { setSelectMode(true); setSelectedPhotos(new Set()) }}
-                  className="text-[10px] font-medium text-[var(--color-primary)] flex items-center gap-1 px-2 py-0.5 rounded hover:bg-[var(--color-primary)]/10"
+                  className="text-xs font-semibold text-[var(--color-primary)] flex items-center gap-1 px-3 min-h-[36px] rounded-full hover:bg-[var(--color-primary-bg)]"
                   title="Seleccionar mensajes">
                   <CheckCircle2 className="w-3 h-3" /> Seleccionar
                 </button>
@@ -3032,25 +3110,25 @@ export function WizardPage() {
                             )}
                           </div>
                           {!isCompleted && !selectMode && editingPhotoIdx !== i && (
-                            <div className="absolute -top-1 -right-1 flex gap-0.5">
+                            <div className="absolute -top-2 -right-2 flex gap-1">
                               {/* Foto con imagen → bandeja (foto + mensaje). Nota/audio/documento → edición inline del comentario. */}
                               {photo.fileId !== 'note' && photo.mediaType !== 'audio' && photo.mediaType !== 'document' ? (
                                 <button onClick={() => openEditInTray(i)}
-                                  className="w-5 h-5 rounded-full bg-white shadow flex items-center justify-center"
-                                  title="Editar (foto y mensaje)">
-                                  <Pencil className="w-2.5 h-2.5 text-gray-500" />
+                                  className="w-8 h-8 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] shadow flex items-center justify-center active:scale-95 transition"
+                                  title="Editar (foto y mensaje)" aria-label="Editar foto y mensaje">
+                                  <Pencil className="w-4 h-4 text-[var(--color-text-2)]" aria-hidden="true" />
                                 </button>
                               ) : (
                                 <button onClick={() => { setEditingPhotoIdx(i); setEditComment(photo.comment ?? '') }}
-                                  className="w-5 h-5 rounded-full bg-white shadow flex items-center justify-center"
-                                  title="Editar mensaje">
-                                  <Pencil className="w-2.5 h-2.5 text-gray-500" />
+                                  className="w-8 h-8 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] shadow flex items-center justify-center active:scale-95 transition"
+                                  title="Editar mensaje" aria-label="Editar mensaje">
+                                  <Pencil className="w-4 h-4 text-[var(--color-text-2)]" aria-hidden="true" />
                                 </button>
                               )}
                               <button onClick={() => void handleDeletePhoto(i)}
-                                className="w-5 h-5 rounded-full bg-white shadow flex items-center justify-center"
-                                title="Eliminar">
-                                <Trash2 className="w-2.5 h-2.5 text-red-400" />
+                                className="w-8 h-8 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] shadow flex items-center justify-center active:scale-95 transition"
+                                title="Eliminar" aria-label="Eliminar">
+                                <Trash2 className="w-4 h-4 text-red-500" aria-hidden="true" />
                               </button>
                             </div>
                           )}
@@ -3062,7 +3140,7 @@ export function WizardPage() {
                                 onResult={setFeedback}
                                 onRequireSync={() => setShowWaSync(true)}
                                 title={photo.fileId === 'note' ? 'Enviar mensaje por WhatsApp' : 'Enviar por WhatsApp'}
-                                className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#128c7e]/10 text-[#128c7e] text-[10px] font-semibold hover:bg-[#128c7e]/20 transition-colors disabled:opacity-50"
+                                className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--color-wa)]/10 text-[var(--color-wa)] text-[10px] font-semibold hover:bg-[var(--color-wa)]/20 transition-colors disabled:opacity-50"
                               >
                                 Enviar
                               </WhatsAppSendButton>
@@ -3120,18 +3198,18 @@ export function WizardPage() {
                                 <div className="w-full h-full flex items-center justify-center text-gray-400 text-[10px]">🕐</div>
                               )}
                               {!isCompleted && !selectMode && (
-                                <div className="absolute top-0.5 right-0.5 flex gap-0.5">
+                                <div className="absolute top-1 right-1 flex gap-1">
                                   {features.markerEditor && ph.mediaType !== 'audio' && ph.mediaType !== 'document' && (
                                     <button onClick={() => openPhotoReEdit(phIdx)}
-                                      className="w-5 h-5 rounded-full bg-black/60 flex items-center justify-center"
-                                      title="Editar imagen">
-                                      <Edit3 className="w-2.5 h-2.5 text-orange-300" />
+                                      className="w-8 h-8 rounded-full bg-black/65 flex items-center justify-center active:scale-95 transition"
+                                      title="Editar imagen" aria-label="Editar imagen">
+                                      <Edit3 className="w-4 h-4 text-orange-300" aria-hidden="true" />
                                     </button>
                                   )}
                                   <button onClick={() => void handleDeletePhoto(phIdx)}
-                                    className="w-5 h-5 rounded-full bg-black/60 flex items-center justify-center"
-                                    title="Eliminar foto">
-                                    <X className="w-3 h-3 text-white" />
+                                    className="w-8 h-8 rounded-full bg-black/65 flex items-center justify-center active:scale-95 transition"
+                                    title="Eliminar foto" aria-label="Eliminar foto">
+                                    <X className="w-4 h-4 text-white" aria-hidden="true" />
                                   </button>
                                 </div>
                               )}
@@ -3171,7 +3249,7 @@ export function WizardPage() {
                                 target={{ kind: 'album', trackingCode, photoIndices: group.map((g) => g.idx) }}
                                 onResult={setFeedback}
                                 onRequireSync={() => setShowWaSync(true)}
-                                className="ml-auto flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#128c7e] text-white text-[11px] font-semibold hover:bg-[#0f7a6d] disabled:opacity-50"
+                                className="ml-auto flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-wa)] text-white text-[11px] font-semibold hover:bg-[var(--color-wa-dark)] disabled:opacity-50"
                               >
                                 Enviar
                               </WhatsAppSendButton>
@@ -3388,7 +3466,7 @@ export function WizardPage() {
                           onResult={setFeedback}
                           onRequireSync={() => setShowWaSync(true)}
                           title="Enviar este producto por WhatsApp"
-                          className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium text-white bg-[#128c7e] hover:bg-[#0f7a6e] disabled:opacity-50"
+                          className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium text-white bg-[var(--color-wa)] hover:bg-[#0f7a6e] disabled:opacity-50"
                         >
                           Enviar
                         </WhatsAppSendButton>
@@ -3604,19 +3682,21 @@ export function WizardPage() {
 
       {/* Bottom input bar — sticky al fondo para que siga visible en móvil */}
       {!isCompleted && (
-        <div className="relative flex-shrink-0 sticky bottom-0 z-20 bg-[var(--color-surface)] px-2 py-2 border-t border-[var(--color-border)] shadow-lg">
+        <div ref={bottomBarRef} className="ui-action-bar relative flex-shrink-0 sticky bottom-0 z-20 bg-[var(--color-surface)] px-2 pt-2 border-t border-[var(--color-border)] shadow-[0_-6px_16px_-8px_rgba(15,23,42,0.18)]">
           {/* Menú "+" estilo WhatsApp */}
           <ModalSurface
             open={showPlusMenu}
             onClose={() => setShowPlusMenu(false)}
             size="sm"
+            title="Agregar al registro"
+            titleId="wizard-plus-menu-title"
           >
-            <div className="grid grid-cols-4 gap-y-6 gap-x-2 py-4">
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-y-5 gap-x-2 pt-1 pb-4">
               {plusMenuItems.map((item) => (
                 <button
                   key={item.id}
                   onClick={item.onClick}
-                  className="flex flex-col items-center gap-2 group outline-none"
+                  className="flex flex-col items-center gap-2 group rounded-2xl py-2 hover:bg-[var(--color-bg)] active:bg-[var(--color-border)] transition-colors"
                 >
                   <div
                     style={{ backgroundImage: item.color }}
@@ -3624,7 +3704,7 @@ export function WizardPage() {
                   >
                     <item.icon className="w-6 h-6" />
                   </div>
-                  <span className="text-[11px] text-gray-600 font-medium text-center leading-tight">
+                  <span className="text-xs text-[var(--color-text)] font-semibold text-center leading-tight">
                     {item.label}
                   </span>
                 </button>
@@ -3649,10 +3729,10 @@ export function WizardPage() {
 
           {/* Templates panel */}
           {showTemplates && (
-            <div className="mb-2 p-2 bg-gray-50 rounded-xl max-h-32 overflow-y-auto space-y-1 border border-gray-200">
+            <div className="ui-scroll mb-2 p-2 bg-[var(--color-bg)] rounded-xl max-h-40 overflow-y-auto space-y-1 border border-[var(--color-border)]">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-[9px] text-gray-500 uppercase font-semibold">Textos guardados</span>
-                <button onClick={() => setShowTemplates(false)} className="text-gray-400"><X className="w-3.5 h-3.5" /></button>
+                <span className="text-[11px] text-[var(--color-text-2)] uppercase font-semibold tracking-wide">Textos guardados</span>
+                <button onClick={() => setShowTemplates(false)} aria-label="Cerrar textos guardados" className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--color-text-3)] hover:bg-[var(--color-border)]"><X className="w-4 h-4" aria-hidden="true" /></button>
               </div>
               {templates.length === 0 ? (
                 <span className="text-[10px] text-gray-400">Escribe un texto y se guardará automáticamente</span>
@@ -3660,12 +3740,13 @@ export function WizardPage() {
                 templates.map((tpl) => (
                   <div key={tpl.id} className="flex items-center gap-1">
                     <button onClick={() => { setChatMessage(tpl.text); setShowTemplates(false) }}
-                      className="flex-1 text-left px-2 py-1.5 rounded bg-white border border-gray-100 text-[11px] text-gray-700 truncate hover:bg-gray-50">
+                      className="flex-1 text-left px-3 min-h-[40px] rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] text-[13px] text-[var(--color-text)] truncate hover:border-[var(--color-primary)]">
                       {tpl.text}
                     </button>
                     <button onClick={() => { deleteTemplate(tpl.id); setTemplates(getFrequentTemplates()) }}
-                      className="p-1 text-gray-400 hover:text-red-400">
-                      <X className="w-3 h-3" />
+                      aria-label="Borrar texto guardado"
+                      className="w-10 h-10 rounded-lg flex items-center justify-center text-[var(--color-text-3)] hover:text-red-500 hover:bg-red-50">
+                      <X className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>
                 ))
@@ -3674,14 +3755,15 @@ export function WizardPage() {
           )}
           <div className="flex items-end gap-2">
             {/* + button with menu */}
-            <button onClick={() => setShowPlusMenu(!showPlusMenu)}
-              className="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
-              <Plus className="w-5 h-5 text-gray-600" />
+            <button onClick={() => setShowPlusMenu(!showPlusMenu)} aria-label="Más opciones" aria-expanded={showPlusMenu}
+              className="w-11 h-11 rounded-full bg-[var(--color-bg)] hover:bg-[var(--color-border)] flex items-center justify-center flex-shrink-0 transition-colors">
+              <Plus className={`w-6 h-6 text-[var(--color-text-2)] transition-transform ${showPlusMenu ? 'rotate-45' : ''}`} aria-hidden="true" />
             </button>
             {/* Message input */}
-            <div className="flex-1 flex items-end bg-gray-100 rounded-2xl px-3 py-1.5 min-h-[36px]">
-              <button onClick={() => setShowTemplates(!showTemplates)} className="mr-1.5 text-gray-400 flex-shrink-0 pb-0.5">
-                <Package className="w-4 h-4" />
+            <div className="flex-1 flex items-center bg-[var(--color-bg)] border border-[var(--color-border)] focus-within:border-[var(--color-primary)] rounded-3xl pl-1 pr-3 min-h-[44px] transition-colors">
+              <button onClick={() => setShowTemplates(!showTemplates)} aria-label="Textos guardados" title="Textos guardados"
+                className="w-9 h-9 rounded-full text-[var(--color-text-3)] hover:text-[var(--color-primary)] flex items-center justify-center flex-shrink-0">
+                <Package className="w-[18px] h-[18px]" aria-hidden="true" />
               </button>
               <textarea
                 value={chatMessage}
@@ -3703,18 +3785,19 @@ export function WizardPage() {
                   if (pending) { setTrayMessage((prev) => (prev ? prev : pending)); setChatMessage('') }
                   void addImageFilesToTray(imageFiles)
                 }}
-                placeholder="Escribe nota o pega imagen…"
+                placeholder="Escribe una nota…"
+                aria-label="Nota del registro"
                 rows={1}
-                className="flex-1 bg-transparent text-gray-800 text-sm placeholder:text-gray-400 resize-none outline-none max-h-[100px]"
+                className="flex-1 bg-transparent text-[var(--color-text)] text-[15px] py-2.5 placeholder:text-[var(--color-text-3)] resize-none outline-none max-h-[100px] focus-visible:outline-none"
                 style={{ height: 'auto' }}
               />
             </div>
             {/* Send note button (only text) — appears when there's text */}
             {chatMessage.trim() && (
               <button onClick={() => void handleSendNote()}
-                className="w-9 h-9 rounded-full bg-emerald-500 flex items-center justify-center flex-shrink-0"
-                aria-label="Enviar comentario">
-                <Send className="w-4 h-4 text-white" />
+                className="w-11 h-11 rounded-full bg-emerald-600 hover:bg-emerald-700 active:scale-95 transition flex items-center justify-center flex-shrink-0"
+                aria-label="Guardar nota">
+                <Send className="w-5 h-5 text-white" aria-hidden="true" />
               </button>
             )}
             {/* Cámara: en móvil usa la cámara nativa del celular y vuelve a la
@@ -3729,9 +3812,9 @@ export function WizardPage() {
                   setShowCamera(true)
                 }
               }}
-              className="w-9 h-9 rounded-full bg-[var(--color-primary)] flex items-center justify-center cursor-pointer flex-shrink-0"
-              aria-label="Abrir cámara">
-              <Camera className="w-5 h-5 text-white" />
+              className="w-12 h-12 rounded-full bg-[var(--color-primary)] hover:bg-[var(--color-primary-dark)] active:scale-95 transition shadow-md shadow-blue-900/20 flex items-center justify-center cursor-pointer flex-shrink-0"
+              aria-label="Tomar foto">
+              <Camera className="w-6 h-6 text-white" aria-hidden="true" />
             </button>
             {/* Input oculto: cámara nativa (respaldo, aún usado por el menú "+"). */}
             <input ref={nativeCameraRef} type="file" accept="image/*" capture="environment" className="hidden"
@@ -3746,18 +3829,22 @@ export function WizardPage() {
               }} />
           </div>
           {/* Quick actions: Escanear + Guardar/Completar */}
-          {(operation.photos.length > 0 || lbProducts.length > 0) && (
-            <div className="flex items-center justify-stretch mt-2 gap-2">
-              <button onClick={() => setShowScanner(true)}
-                className="flex-1 py-2.5 rounded-xl border border-gray-200 bg-white text-gray-700 text-sm font-semibold flex items-center justify-center gap-1.5 hover:bg-gray-50 active:scale-[0.98] transition-colors">
-                <QrCode className="w-4 h-4" /> Escanear
+          <div className="flex items-center justify-stretch mt-2 gap-2">
+            <button onClick={() => setShowScanner(true)}
+              className={`${operation.photos.length > 0 || lbProducts.length > 0 ? 'flex-1' : 'w-full'} h-12 rounded-xl border-2 border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] text-[15px] font-semibold flex items-center justify-center gap-2 hover:bg-[var(--color-bg)] active:scale-[0.98] transition`}>
+              <QrCode className="w-5 h-5" aria-hidden="true" /> Escanear
+            </button>
+            {(operation.photos.length > 0 || lbProducts.length > 0) && (
+              <button onClick={() => void handleFinalize()} disabled={uploading} aria-busy={uploading || undefined}
+                className="flex-[1.4] h-12 rounded-xl bg-[var(--color-primary)] hover:bg-[var(--color-primary-dark)] text-white text-[15px] font-semibold flex items-center justify-center gap-2 shadow-md shadow-blue-900/20 disabled:opacity-60 active:scale-[0.98] transition">
+                {uploading ? <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="w-5 h-5" aria-hidden="true" />}
+                <span>{wasCompleted ? 'Guardar' : 'Completar'}</span>
+                <span className="text-xs font-bold bg-white/20 rounded-full px-2 py-0.5">
+                  {operation.photos.length + lbProducts.reduce((s, p) => s + p.photos.length, 0)} fotos
+                </span>
               </button>
-              <button onClick={() => void handleFinalize()} disabled={uploading}
-                className="flex-1 py-2.5 rounded-xl bg-[var(--color-primary)] text-white text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition-colors">
-                <CheckCircle2 className="w-4 h-4" /> {wasCompleted ? 'Guardar' : 'Completar'} ({operation.photos.length + lbProducts.reduce((s, p) => s + p.photos.length, 0)} fotos)
-              </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
 
@@ -4002,7 +4089,7 @@ export function WizardPage() {
 
       {/* Vincular WhatsApp de la empresa desde el registro */}
       <Modal open={showWaSync} onClose={() => setShowWaSync(false)} z={95}
-        title="Vincular WhatsApp" icon={<MessageCircle className="w-4 h-4 text-[#128c7e]" />}>
+        title="Vincular WhatsApp" icon={<MessageCircle className="w-4 h-4 text-[var(--color-wa)]" />}>
         <WhatsAppSync syncOnly />
       </Modal>
 
@@ -4116,7 +4203,7 @@ export function WizardPage() {
           <div className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[88vh] flex flex-col">
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
               <h3 className="text-sm font-bold text-gray-800 flex items-center gap-2">
-                <Send className="w-4 h-4 text-[#128c7e]" /> ¿Qué enviar a cada chat?
+                <Send className="w-4 h-4 text-[var(--color-wa)]" /> ¿Qué enviar a cada chat?
               </h3>
               <button onClick={() => setMatrixModal({ open: false, dests: [] })} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center">
                 <X className="w-4 h-4 text-gray-500" />
@@ -4135,7 +4222,7 @@ export function WizardPage() {
                           key={d.id}
                           type="button"
                           onClick={() => toggleMatrix(part.id, d.to)}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors flex items-center gap-1 ${on ? 'bg-[#128c7e] border-[#128c7e] text-white' : 'bg-white border-gray-200 text-gray-500'}`}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors flex items-center gap-1 ${on ? 'bg-[var(--color-wa)] border-[var(--color-wa)] text-white' : 'bg-white border-gray-200 text-gray-500'}`}
                         >
                           {on && <CheckCircle2 className="w-3 h-3" />}{d.label}
                         </button>
@@ -4148,7 +4235,7 @@ export function WizardPage() {
             <div className="flex items-center gap-2 px-4 py-3 border-t border-gray-200">
               <button onClick={() => setMatrixModal({ open: false, dests: [] })} className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-medium text-gray-600">Cancelar</button>
               <button onClick={sendShareMatrix} disabled={matrixSel.size === 0}
-                className="flex-1 py-2.5 rounded-xl bg-[#128c7e] text-white font-semibold text-sm disabled:opacity-50 flex items-center justify-center gap-2">
+                className="flex-1 py-2.5 rounded-xl bg-[var(--color-wa)] text-white font-semibold text-sm disabled:opacity-50 flex items-center justify-center gap-2">
                 <Send className="w-4 h-4" /> {`Enviar (${matrixSel.size})`}
               </button>
             </div>
@@ -4162,7 +4249,7 @@ export function WizardPage() {
           <div className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[85dvh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
               <h3 className="text-sm font-bold text-gray-800 flex items-center gap-2">
-                <Send className="w-4 h-4 text-[#128c7e]" /> ¿A qué chats enviar?
+                <Send className="w-4 h-4 text-[var(--color-wa)]" /> ¿A qué chats enviar?
               </h3>
               <button onClick={cancelDestinations} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center">
                 <X className="w-4 h-4 text-gray-500" />
@@ -4183,9 +4270,9 @@ export function WizardPage() {
                   <button
                     key={d.id}
                     onClick={() => toggleDest(d.to)}
-                    className={`w-full flex items-center gap-3 p-3 rounded-xl border transition-colors text-left ${on ? 'border-[#128c7e] bg-emerald-50' : 'border-gray-200 hover:bg-gray-50'}`}
+                    className={`w-full flex items-center gap-3 p-3 rounded-xl border transition-colors text-left ${on ? 'border-[var(--color-wa)] bg-emerald-50' : 'border-gray-200 hover:bg-gray-50'}`}
                   >
-                    <div className={`w-5 h-5 rounded border flex items-center justify-center flex-shrink-0 ${on ? 'bg-[#128c7e] border-[#128c7e]' : 'border-gray-300'}`}>
+                    <div className={`w-5 h-5 rounded border flex items-center justify-center flex-shrink-0 ${on ? 'bg-[var(--color-wa)] border-[var(--color-wa)]' : 'border-gray-300'}`}>
                       {on && <CheckCircle2 className="w-4 h-4 text-white" />}
                     </div>
                     <div className="min-w-0">
@@ -4207,7 +4294,7 @@ export function WizardPage() {
                 const total = destSelected.size + (manual && !destSelected.has(manual) ? 1 : 0)
                 return (
                   <button onClick={confirmDestinations} disabled={total === 0}
-                    className="flex-1 py-2.5 rounded-xl bg-[#128c7e] text-white font-semibold text-sm disabled:opacity-50 flex items-center justify-center gap-2">
+                    className="flex-1 py-2.5 rounded-xl bg-[var(--color-wa)] text-white font-semibold text-sm disabled:opacity-50 flex items-center justify-center gap-2">
                     <Send className="w-4 h-4" /> Enviar ({total})
                   </button>
                 )
@@ -4223,7 +4310,7 @@ export function WizardPage() {
           <div className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[85dvh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
               <h3 className="text-sm font-bold text-gray-800 flex items-center gap-2">
-                <Send className="w-4 h-4 text-[#128c7e]" /> Enviar por WhatsApp
+                <Send className="w-4 h-4 text-[var(--color-wa)]" /> Enviar por WhatsApp
               </h3>
               <button onClick={() => setShowSendSelector(false)} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center">
                 <X className="w-4 h-4 text-gray-500" />
@@ -4243,14 +4330,14 @@ export function WizardPage() {
                       <label
                         key={p.productCode}
                         className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
-                          checked ? 'border-[#128c7e] bg-[#128c7e]/5' : 'border-gray-200 hover:bg-gray-50'
+                          checked ? 'border-[var(--color-wa)] bg-[var(--color-wa)]/5' : 'border-gray-200 hover:bg-gray-50'
                         }`}
                       >
                         <input
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleSelectedItem(p.productCode)}
-                          className="w-4 h-4 accent-[#128c7e]"
+                          className="w-4 h-4 accent-[var(--color-wa)]"
                         />
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-semibold text-gray-800 truncate">{p.productCode}</p>
@@ -4288,7 +4375,7 @@ export function WizardPage() {
               <button
                 onClick={() => void handleSendSelected()}
                 disabled={selectedItems.size === 0}
-                className="flex-1 py-2.5 rounded-xl bg-[#128c7e] text-white font-semibold text-sm disabled:opacity-50 flex items-center justify-center gap-2"
+                className="flex-1 py-2.5 rounded-xl bg-[var(--color-wa)] text-white font-semibold text-sm disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 <Send className="w-4 h-4" /> Enviar ({selectedItems.size})
               </button>

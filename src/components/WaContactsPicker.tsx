@@ -108,9 +108,9 @@ export function WaContactsPicker({ companyId, selected, onSelectedChange, pendin
         const on = selected.has(c.to)
         return (
           <div key={c.to}
-            className={`flex items-center gap-2 p-2.5 rounded-xl border transition-colors ${on ? 'border-[#128c7e] bg-emerald-50' : 'border-gray-200'}`}>
+            className={`flex items-center gap-2 p-2.5 rounded-xl border transition-colors ${on ? 'border-[var(--color-wa)] bg-emerald-50' : 'border-gray-200'}`}>
             <button type="button" onClick={() => toggle(c.to)} className="flex-1 min-w-0 flex items-center gap-3 text-left">
-              <div className={`w-5 h-5 rounded border flex items-center justify-center flex-shrink-0 ${on ? 'bg-[#128c7e] border-[#128c7e]' : 'border-gray-300'}`}>
+              <div className={`w-5 h-5 rounded border flex items-center justify-center flex-shrink-0 ${on ? 'bg-[var(--color-wa)] border-[var(--color-wa)]' : 'border-gray-300'}`}>
                 {on && <CheckCircle2 className="w-4 h-4 text-white" />}
               </div>
               <div className="min-w-0">
@@ -129,21 +129,21 @@ export function WaContactsPicker({ companyId, selected, onSelectedChange, pendin
       <div className="rounded-xl border border-dashed border-gray-300 p-2.5 space-y-2">
         <input type="text" value={pending.name} placeholder="Nombre (opcional)"
           onChange={(e) => onPendingChange({ ...pending, name: e.target.value })}
-          className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#128c7e]/30" />
+          className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-wa)]/30" />
         <div className="flex gap-2">
           <input type="tel" inputMode="tel" value={pending.number} placeholder="Número: 3001234567"
             onChange={(e) => { setError(null); onPendingChange({ ...pending, number: e.target.value.replace(/[^\d+\s-]/g, '') }) }}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }}
-            className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#128c7e]/30" />
+            className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-wa)]/30" />
           <button type="button" onClick={add} disabled={!pending.number.trim()}
-            className="px-3 py-2 rounded-lg bg-[#128c7e] text-white text-sm font-semibold disabled:opacity-40 flex items-center gap-1">
+            className="px-3 py-2 rounded-lg bg-[var(--color-wa)] text-white text-sm font-semibold disabled:opacity-40 flex items-center gap-1">
             <UserPlus className="w-4 h-4" /> Agregar
           </button>
         </div>
         {canPickFromAgenda() && (
           <button type="button" onClick={() => void fromAgenda()}
             className="w-full py-2 rounded-lg border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50 flex items-center justify-center gap-2">
-            <BookUser className="w-4 h-4 text-[#128c7e]" /> Elegir de la agenda del teléfono
+            <BookUser className="w-4 h-4 text-[var(--color-wa)]" /> Elegir de la agenda del teléfono
           </button>
         )}
         <p className="text-[10px] text-gray-400">

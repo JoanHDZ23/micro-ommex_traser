@@ -214,7 +214,7 @@ export function OperationDetailPage() {
 
       {/* Modal: vinculación de WhatsApp (solo QR, sin ID de grupo) */}
       <Modal open={showWaSync} onClose={() => setShowWaSync(false)} z={95}
-        title="Vincular WhatsApp" icon={<MessageCircle className="w-4 h-4 text-[#128c7e]" />}>
+        title="Vincular WhatsApp" icon={<MessageCircle className="w-4 h-4 text-[var(--color-wa)]" />}>
         <WhatsAppSync syncOnly />
       </Modal>
 
@@ -547,7 +547,7 @@ function ShareButton({
           <button
             onClick={openWhatsAppDirect}
             disabled={connecting}
-            className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-[#128c7e]/20 bg-[#128c7e]/5 text-[#128c7e] text-sm font-semibold hover:bg-[#128c7e]/10 active:scale-[0.98] transition-colors disabled:opacity-50"
+            className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-[var(--color-wa)]/20 bg-[var(--color-wa)]/5 text-[var(--color-wa)] text-sm font-semibold hover:bg-[var(--color-wa)]/10 active:scale-[0.98] transition-colors disabled:opacity-50"
           >
             {connecting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <MessageCircle className="w-4 h-4" />}
             WhatsApp
@@ -573,7 +573,7 @@ function ShareButton({
           <div className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
               <h3 className="text-sm font-bold text-gray-800 flex items-center gap-2">
-                <Share2 className="w-4 h-4 text-[#128c7e]" /> {step === 'channel' ? 'Enviar registro' : 'Elige los chats'}
+                <Share2 className="w-4 h-4 text-[var(--color-wa)]" /> {step === 'channel' ? 'Enviar registro' : 'Elige los chats'}
               </h3>
               <button onClick={() => setOpen(false)} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center">
                 <X className="w-4 h-4 text-gray-500" />
@@ -585,9 +585,9 @@ function ShareButton({
                 <p className="text-xs text-gray-500 mb-1">¿Por dónde quieres enviar el registro?</p>
                 {whatsappEnabled && (
                 <button onClick={() => onPickWhatsApp()} disabled={connecting}
-                  className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:border-[#128c7e] hover:bg-emerald-50 transition-colors disabled:opacity-50">
-                  <div className="w-10 h-10 rounded-full bg-[#128c7e]/10 flex items-center justify-center flex-shrink-0">
-                    {connecting ? <RefreshCw className="w-5 h-5 text-[#128c7e] animate-spin" /> : <MessageCircle className="w-5 h-5 text-[#128c7e]" />}
+                  className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:border-[var(--color-wa)] hover:bg-emerald-50 transition-colors disabled:opacity-50">
+                  <div className="w-10 h-10 rounded-full bg-[var(--color-wa)]/10 flex items-center justify-center flex-shrink-0">
+                    {connecting ? <RefreshCw className="w-5 h-5 text-[var(--color-wa)] animate-spin" /> : <MessageCircle className="w-5 h-5 text-[var(--color-wa)]" />}
                   </div>
                   <div className="text-left">
                     <p className="text-sm font-semibold text-gray-800">WhatsApp</p>
@@ -618,8 +618,8 @@ function ShareButton({
                     const on = selected.has(d.to)
                     return (
                       <button key={d.id} onClick={() => toggle(d.to)}
-                        className={`w-full flex items-center gap-3 p-3 rounded-xl border transition-colors text-left ${on ? 'border-[#128c7e] bg-emerald-50' : 'border-gray-200 hover:bg-gray-50'}`}>
-                        <div className={`w-5 h-5 rounded border flex items-center justify-center flex-shrink-0 ${on ? 'bg-[#128c7e] border-[#128c7e]' : 'border-gray-300'}`}>
+                        className={`w-full flex items-center gap-3 p-3 rounded-xl border transition-colors text-left ${on ? 'border-[var(--color-wa)] bg-emerald-50' : 'border-gray-200 hover:bg-gray-50'}`}>
+                        <div className={`w-5 h-5 rounded border flex items-center justify-center flex-shrink-0 ${on ? 'bg-[var(--color-wa)] border-[var(--color-wa)]' : 'border-gray-300'}`}>
                           {on && <CheckCircle2 className="w-4 h-4 text-white" />}
                         </div>
                         <div className="min-w-0">
@@ -635,7 +635,7 @@ function ShareButton({
                 <div className="flex items-center gap-2 px-4 py-3 border-t border-gray-200">
                   <button onClick={() => setStep('channel')} className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-medium text-gray-600">Atrás</button>
                   <button onClick={confirmWhatsApp} disabled={sendCount === 0}
-                    className="flex-1 py-2.5 rounded-xl bg-[#128c7e] text-white font-semibold text-sm disabled:opacity-50 flex items-center justify-center gap-2">
+                    className="flex-1 py-2.5 rounded-xl bg-[var(--color-wa)] text-white font-semibold text-sm disabled:opacity-50 flex items-center justify-center gap-2">
                     <Send className="w-4 h-4" />
                     Enviar ({sendCount})
                   </button>

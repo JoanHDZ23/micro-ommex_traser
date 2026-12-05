@@ -26,7 +26,7 @@ export function WhatsAppLinkGate() {
       onClose={() => resolveLinkRequest(false)}
       z={120}
       title="Vincula tu WhatsApp"
-      icon={<MessageCircle className="w-4 h-4 text-[#128c7e]" />}
+      icon={<MessageCircle className="w-4 h-4 text-[var(--color-wa)]" />}
       footer={
         <button type="button" onClick={() => resolveLinkRequest(false)}
           className="w-full py-2.5 rounded-xl border border-gray-200 text-sm font-medium text-gray-600">
