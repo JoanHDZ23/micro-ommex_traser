@@ -3872,8 +3872,8 @@ export function WizardPage() {
 
       {/* Registrar actividad modal */}
       {showActivityModal && (
-        <div className="fixed inset-0 z-[90] bg-black/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-white rounded-2xl p-5 space-y-4 shadow-xl">
+        <div className="ui-overlay fixed inset-0 z-[90] bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div role="dialog" aria-modal="true" className="ui-sheet ui-scroll w-full sm:max-w-sm bg-[var(--color-surface)] rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Activity className="w-5 h-5 text-indigo-600" />
@@ -3912,8 +3912,8 @@ export function WizardPage() {
 
       {/* Add product modal */}
       {showAddProductModal && (
-        <div className="fixed inset-0 z-[90] bg-black/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-white rounded-2xl p-5 space-y-4 shadow-xl">
+        <div className="ui-overlay fixed inset-0 z-[90] bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div role="dialog" aria-modal="true" className="ui-sheet ui-scroll w-full sm:max-w-sm bg-[var(--color-surface)] rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-gray-800">Agregar producto</h3>
               <button onClick={() => setShowAddProductModal(false)} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center">
@@ -4199,8 +4199,8 @@ export function WizardPage() {
 
       {/* Matriz mensaje × chat — qué parte del registro va a cada chat */}
       {matrixModal.open && (
-        <div className="fixed inset-0 z-[97] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[88vh] flex flex-col">
+        <div className="ui-overlay fixed inset-0 z-[97] bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div role="dialog" aria-modal="true" className="ui-sheet w-full sm:max-w-lg bg-[var(--color-surface)] rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92dvh] pb-[env(safe-area-inset-bottom)] flex flex-col">
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
               <h3 className="text-sm font-bold text-gray-800 flex items-center gap-2">
                 <Send className="w-4 h-4 text-[var(--color-wa)]" /> ¿Qué enviar a cada chat?
@@ -4245,14 +4245,14 @@ export function WizardPage() {
 
       {/* Selector de destino(s) de WhatsApp — selección múltiple de chats/grupos */}
       {destModal.open && (
-        <div className="fixed inset-0 z-[96] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[85dvh] flex flex-col overflow-hidden">
+        <div className="ui-overlay fixed inset-0 z-[96] bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div role="dialog" aria-modal="true" className="ui-sheet w-full sm:max-w-md bg-[var(--color-surface)] rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92dvh] pb-[env(safe-area-inset-bottom)] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
               <h3 className="text-sm font-bold text-gray-800 flex items-center gap-2">
                 <Send className="w-4 h-4 text-[var(--color-wa)]" /> ¿A qué chats enviar?
               </h3>
-              <button onClick={cancelDestinations} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center">
-                <X className="w-4 h-4 text-gray-500" />
+              <button onClick={cancelDestinations} className="w-11 h-11 -mr-2 rounded-full hover:bg-[var(--color-bg)] active:bg-[var(--color-border)] flex items-center justify-center flex-shrink-0 transition-colors" aria-label="Cerrar">
+                <X className="w-5 h-5 text-[var(--color-text-2)]" aria-hidden="true" />
               </button>
             </div>
             <div className="overflow-y-auto p-4 space-y-2">
@@ -4306,8 +4306,8 @@ export function WizardPage() {
 
       {/* Selector de elementos a enviar por WhatsApp (después de guardar un registro completado) */}
       {showSendSelector && (
-        <div className="fixed inset-0 z-[95] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[85dvh] flex flex-col overflow-hidden">
+        <div className="ui-overlay fixed inset-0 z-[95] bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div role="dialog" aria-modal="true" className="ui-sheet w-full sm:max-w-md bg-[var(--color-surface)] rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92dvh] pb-[env(safe-area-inset-bottom)] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
               <h3 className="text-sm font-bold text-gray-800 flex items-center gap-2">
                 <Send className="w-4 h-4 text-[var(--color-wa)]" /> Enviar por WhatsApp
@@ -4606,8 +4606,8 @@ export function WizardPage() {
           z-[99] para quedar POR ENCIMA del visor a pantalla completa (z-98),
           así se puede cambiar de producto sin cerrar el visor. */}
       {showTrayDbSearch && recordSettings.dbSheetId && (
-        <div className="fixed inset-0 z-[99] bg-black/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-white rounded-2xl p-5 space-y-4 shadow-xl">
+        <div className="ui-overlay fixed inset-0 z-[99] bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div role="dialog" aria-modal="true" className="ui-sheet ui-scroll w-full sm:max-w-sm bg-[var(--color-surface)] rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-gray-800 flex items-center gap-2">
                 <Database className="w-4 h-4 text-emerald-600" /> Buscar producto en la base de datos
@@ -4896,8 +4896,8 @@ export function WizardPage() {
         const photos = prod.photos ?? []
         const withComment = photos.filter((ph) => (ph.comment ?? '').trim()).length
         return (
-          <div className="fixed inset-0 z-[96] bg-black/60 flex items-end sm:items-center justify-center" onClick={() => setCommentsProduct(null)}>
-            <div className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[85dvh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
+          <div className="ui-overlay fixed inset-0 z-[96] bg-black/55 flex items-end sm:items-center justify-center" onClick={() => setCommentsProduct(null)}>
+            <div role="dialog" aria-modal="true" className="ui-sheet w-full sm:max-w-md bg-[var(--color-surface)] rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92dvh] pb-[env(safe-area-inset-bottom)] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
               {/* Cabecera */}
               <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
                 <div className="min-w-0">

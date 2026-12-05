@@ -403,12 +403,12 @@ function RegisterProductModal({ companyId, onClose, onDone }: { companyId: strin
   }
 
   return (
-    <div className="fixed inset-0 z-[90] bg-black/50 flex items-center justify-center p-4">
-      <div className="w-full max-w-sm bg-white rounded-2xl p-5 space-y-4 shadow-xl max-h-[85vh] overflow-y-auto">
+    <div className="ui-overlay fixed inset-0 z-[90] bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div role="dialog" aria-modal="true" className="ui-sheet ui-scroll w-full sm:max-w-sm bg-[var(--color-surface)] rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl max-h-[92dvh] overflow-y-auto">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold text-gray-800">Registrar producto</h3>
-          <button onClick={onClose} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center">
-            <X className="w-4 h-4 text-gray-500" />
+          <button onClick={onClose} className="w-11 h-11 -mr-2 rounded-full hover:bg-[var(--color-bg)] active:bg-[var(--color-border)] flex items-center justify-center flex-shrink-0 transition-colors" aria-label="Cerrar">
+            <X className="w-5 h-5 text-[var(--color-text-2)]" aria-hidden="true" />
           </button>
         </div>
 
@@ -623,7 +623,7 @@ function ProductDetailModal({ product, companyId, locationsEnabled, onClose, onC
   }
 
   return (
-    <div className="fixed inset-0 z-[90] bg-black/50 flex items-end sm:items-center justify-center p-3">
+    <div className="ui-overlay fixed inset-0 z-[90] bg-black/55 flex items-end sm:items-center justify-center p-3">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-xl max-h-[88vh] overflow-y-auto">
         {/* Header */}
         <div className="sticky top-0 bg-white flex items-center justify-between px-4 py-3 border-b border-gray-100">
@@ -636,8 +636,8 @@ function ProductDetailModal({ product, companyId, locationsEnabled, onClose, onC
               <p className="text-[10px] text-gray-400">{product.registrosCount} registro(s) · {product.totalPhotos} foto(s)</p>
             </div>
           </div>
-          <button onClick={onClose} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
-            <X className="w-4 h-4 text-gray-500" />
+          <button onClick={onClose} className="w-11 h-11 -mr-2 rounded-full hover:bg-[var(--color-bg)] active:bg-[var(--color-border)] flex items-center justify-center flex-shrink-0 transition-colors" aria-label="Cerrar">
+            <X className="w-5 h-5 text-[var(--color-text-2)]" aria-hidden="true" />
           </button>
         </div>
 

@@ -124,8 +124,8 @@ export function AudioRecorder({ open, onClose, onSend, sending }: AudioRecorderP
       <div className="w-full sm:max-w-sm bg-white rounded-t-2xl sm:rounded-2xl shadow-xl p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold text-gray-800">Grabar audio</h3>
-          <button onClick={onClose} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center">
-            <X className="w-4 h-4 text-gray-500" />
+          <button onClick={onClose} className="w-11 h-11 -mr-2 rounded-full hover:bg-[var(--color-bg)] active:bg-[var(--color-border)] flex items-center justify-center flex-shrink-0 transition-colors" aria-label="Cerrar">
+            <X className="w-5 h-5 text-[var(--color-text-2)]" aria-hidden="true" />
           </button>
         </div>
 

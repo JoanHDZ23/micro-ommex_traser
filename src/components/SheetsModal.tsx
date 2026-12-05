@@ -2640,9 +2640,9 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
 
       {/* ── Modal: destino para traer productos del documento a los registros ── */}
       {bringRows && (
-        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
-          <div
-            className="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[88vh] flex flex-col"
+        <div className="ui-overlay fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/55 p-0 sm:p-4">
+          <div role="dialog" aria-modal="true"
+            className="ui-sheet w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl pb-[env(safe-area-inset-bottom)] max-h-[88vh] flex flex-col"
             style={{ backgroundColor: 'var(--color-surface)' }}
           >
             <div className="flex items-start gap-3 p-4 border-b border-[var(--color-border)]">
@@ -2728,9 +2728,10 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
 
       {/* ── Modal de selección de columnas adicionales (mobile-friendly) ── */}
       {extraColsModalOpen && viewing && (
-        <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
+        <div className="ui-overlay fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-black/55 p-0 sm:p-4"
           onClick={(e) => { if (e.target === e.currentTarget) setExtraColsModalOpen(false) }}>
-          <div className="w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col"
+          <div role="dialog" aria-modal="true"
+            className="ui-sheet w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl shadow-2xl pb-[env(safe-area-inset-bottom)] flex flex-col"
             style={{ backgroundColor: 'var(--color-surface)', maxHeight: '80vh' }}>
             {/* Cabecera */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)]">
@@ -2797,9 +2798,10 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
 
       {/* ── Modal GLOBAL: configurar las columnas que se traen de una tabla ── */}
       {colCfg && (
-        <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
+        <div className="ui-overlay fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-black/55 p-0 sm:p-4"
           onClick={(e) => { if (e.target === e.currentTarget) setColCfg(null) }}>
-          <div className="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col"
+          <div role="dialog" aria-modal="true"
+            className="ui-sheet w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl pb-[env(safe-area-inset-bottom)] flex flex-col"
             style={{ backgroundColor: 'var(--color-surface)', maxHeight: '85vh' }}>
             <div className="flex items-start justify-between gap-3 px-4 py-3 border-b border-[var(--color-border)]">
               <div className="min-w-0">
