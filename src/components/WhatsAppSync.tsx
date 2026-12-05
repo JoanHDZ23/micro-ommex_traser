@@ -7,7 +7,7 @@ import { getCompanyId, getOperatorName } from '../lib/context'
 import { Card, Button, Badge, LoadingState, ErrorState, waStatusTone } from './ui'
 
 type WaStatus = 'disconnected' | 'connecting' | 'qr' | 'open'
-interface StatusResp { status: WaStatus; hasQr: boolean; hasPairingCode?: boolean; pairingCode?: string | null; error: string | null }
+interface StatusResp { status: WaStatus; hasQr: boolean; hasPairingCode?: boolean; pairingCode?: string | null; error: string | null; linked?: boolean }
 type LinkMode = 'qr' | 'pairing'
 
 /**
@@ -83,8 +83,11 @@ export function WhatsAppSync({ syncOnly = false, onStatus }: { syncOnly?: boolea
       if (s.status === 'open') { setQr(null); return }
       // Si no está abierto y no estamos mostrando un QR activo, intenta arrancar
       // la sesión en segundo plano (reconexión silenciosa con credenciales).
-      if (s.status === 'disconnected' && !qr) {
-        await apiRequest('/whatsapp-web/start', { method: 'POST', body: { companyId, userId } }).catch(() => { /* sin romper */ })
+      // resumeOnly: solo reconecta una sesión ya vinculada; NUNCA abre un QR
+      // por su cuenta (antes, cada 4 s, generaba QR que nadie escaneaba).
+      // Mientras el usuario vincula (pollRef activo) no se toca.
+      if (s.status === 'disconnected' && !pollRef.current && s.linked !== false) {
+        await apiRequest('/whatsapp-web/start', { method: 'POST', body: { companyId, userId, resumeOnly: true } }).catch(() => { /* sin romper */ })
       }
     } catch {
       setUnavailable(true)
@@ -168,10 +171,20 @@ export function WhatsAppSync({ syncOnly = false, onStatus }: { syncOnly?: boolea
     try {
       const s = await apiRequest<StatusResp>(`/whatsapp-web/status?${cq}`)
       setStatus(s.status)
-      if (s.status === 'open') { setQr(null); setPairingCode(null); stopPolling(); return }
+      if (s.status === 'open') { setQr(null); setPairingCode(null); setError(null); stopPolling(); return }
       if (s.hasQr) {
         const r = await apiRequest<{ qr: string }>(`/whatsapp-web/qr?format=json&${cq}`)
         setQr(r.qr)
+        return
+      }
+      // Sin QR vigente: nunca se deja en pantalla uno vencido (escanearlo falla).
+      setQr(null)
+      // El backend regenera el QR solo durante ~3 min; pasado ese tiempo
+      // avisa: se deja de vigilar y se muestra el mensaje con «Conectar».
+      if (s.status === 'disconnected' && s.error && !s.hasPairingCode) {
+        stopPolling()
+        setPairingCode(null)
+        setError(s.error)
       }
     } catch { /* reintenta */ }
   }

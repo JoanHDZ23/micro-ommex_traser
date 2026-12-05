@@ -58,7 +58,7 @@ export function ensureWhatsAppReady(): Promise<boolean> {
   if (readyCheck) return readyCheck
   readyCheck = ensureReady({
     status: async () => (await apiRequest<{ status: WaStatus }>(`/whatsapp-web/status?${query()}`, { timeoutMs: 15_000 })).status,
-    start: async () => { await apiRequest('/whatsapp-web/start', { method: 'POST', body: { companyId: getCompanyId(), userId: getOperatorName() }, timeoutMs: 20_000, retryDelays: [] }) },
+    start: async () => { await apiRequest('/whatsapp-web/start', { method: 'POST', body: { companyId: getCompanyId(), userId: getOperatorName(), resumeOnly: true }, timeoutMs: 20_000, retryDelays: [] }) },
     sleep,
     requestLink,
   }).then((ok) => {

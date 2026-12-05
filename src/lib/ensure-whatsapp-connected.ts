@@ -24,6 +24,7 @@ type WaStatus = 'disconnected' | 'connecting' | 'qr' | 'open'
 interface StatusResp {
   status: WaStatus
   hasQr: boolean
+  linked?: boolean
   hasPairingCode?: boolean
   pairingCode?: string | null
   error: string | null
@@ -61,6 +62,8 @@ export async function ensureWhatsAppConnected(timeoutMs = 30_000): Promise<boole
     if (s.status === 'open') return true
     // Si requiere QR, no conectará solo: salir rápido.
     if (s.status === 'qr') return false
+    // Sin vincular: no hay nada que reconectar (se mostrará la vinculación).
+    if (s.linked === false) return false
   } catch {
     // Si el backend no responde (p. ej. cold start de Render), seguimos: el
     // start a continuación puede despertarlo.
@@ -68,7 +71,11 @@ export async function ensureWhatsAppConnected(timeoutMs = 30_000): Promise<boole
 
   // 2. Intentar arrancar la sesión (reutiliza credenciales guardadas).
   try {
-    await apiRequest('/whatsapp-web/start', { method: 'POST', body: { companyId, userId } })
+    // resumeOnly: reconecta con las credenciales guardadas; si no hay sesión
+    // vinculada no abre un QR (de eso se encarga la ventana de vinculación).
+    const r = await apiRequest<StatusResp>('/whatsapp-web/start', { method: 'POST', body: { companyId, userId, resumeOnly: true } })
+    if (r?.status === 'open') return true
+    if (r?.linked === false) return false
   } catch {
     // Si falla el start, igual hacemos polling: tal vez otra pestaña ya lo
     // arrancó o el backend lo está reconectando por su cuenta.
@@ -82,7 +89,7 @@ export async function ensureWhatsAppConnected(timeoutMs = 30_000): Promise<boole
       const s = await apiRequest<StatusResp>(`/whatsapp-web/status?${cq}`)
       if (s.status === 'open') return true
       // Si requiere QR, no va a conectar solo: salir para no hacer esperar.
-      if (s.status === 'qr') return false
+      if (s.status === 'qr' || s.linked === false) return false
     } catch {
       // Error transitorio: seguimos intentando hasta el timeout.
     }
