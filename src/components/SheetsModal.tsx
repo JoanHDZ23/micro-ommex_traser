@@ -2107,7 +2107,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
               <>
                 {/* ── Modo edición ── */}
                 <div className="border border-[var(--color-border)] rounded-[var(--radius-lg)] overflow-hidden">
-                  <div className="overflow-auto max-h-[46vh]">
+                  <div className="overflow-auto max-h-[max(46vh,calc(100dvh-22rem))]">
                     <table className="w-full text-xs border-collapse">
                       <thead className="sticky top-0 z-10 bg-[var(--color-primary)] text-white">
                         <tr>
@@ -2181,7 +2181,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                 <div className="flex items-center gap-2">
                   <Button variant="secondary" onClick={startEditing} className="flex-1 sm:flex-none"
                     leftIcon={<Pencil className="w-4 h-4" />}>
-                    Editar datos
+                    Editar<span className="sr-only sm:not-sr-only">&nbsp;datos</span>
                   </Button>
                   {/* Descarga el Excel con los cambios guardados y las filas marcadas en verde */}
                   <ActionMenu
