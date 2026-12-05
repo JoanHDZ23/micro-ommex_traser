@@ -624,20 +624,21 @@ export function SettingsPage() {
                 {DAYS_OPTIONS.map((d) => (
                   <button key={d} type="button"
                     onClick={() => setCleanupDays(d)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    aria-pressed={cleanupDays === d}
+                    className={`px-4 min-h-[40px] rounded-full text-sm font-semibold border transition-colors ${
                       cleanupDays === d
-                        ? 'bg-red-500 text-white'
-                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                        ? 'bg-red-600 border-red-600 text-white'
+                        : 'bg-[var(--color-surface)] border-[var(--color-border-strong)] text-[var(--color-text-2)] hover:bg-[var(--color-bg)]'
                     }`}>
                     {d} días
                   </button>
                 ))}
               </div>
-              <p className="mt-2 text-[10px] text-[var(--color-text-3)]">
+              <p className="mt-2 text-xs text-[var(--color-text-2)]">
                 Los registros que superen <strong>{cleanupDays} días</strong> se eliminarán junto con sus fotos. El sistema revisa cada hora mientras el servidor está activo, y también al guardar.
               </p>
               {/* Constancia de la última ejecución */}
-              <p className="mt-1.5 text-[10px] text-[var(--color-text-2)]">
+              <p className="mt-1.5 text-xs text-[var(--color-text-2)]">
                 {cleanupLastRun
                   ? cleanupLastRun.error
                     ? `Última limpieza (${new Date(cleanupLastRun.at).toLocaleString('es-CO')}): falló — ${cleanupLastRun.error}`
@@ -645,7 +646,7 @@ export function SettingsPage() {
                   : 'Aún no se ha ejecutado ninguna limpieza.'}
               </p>
               <button type="button" onClick={() => void handleRunCleanup()} disabled={runningCleanup}
-                className="mt-2 px-3 py-1.5 rounded-lg text-xs font-medium border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-50">
+                className="mt-3 px-4 min-h-[44px] rounded-lg text-sm font-semibold border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-50">
                 {runningCleanup ? 'Ejecutando…' : 'Ejecutar limpieza ahora'}
               </button>
             </SettingsCustomRow>
@@ -656,7 +657,7 @@ export function SettingsPage() {
           onClick={() => void handleSaveCleanup()}
           loading={savingCleanup}
           fullWidth
-          variant="danger"
+          variant="secondary"
           leftIcon={<Save className="w-4 h-4" />}
         >
           Guardar configuración de limpieza
@@ -697,7 +698,7 @@ export function SettingsPage() {
                     onChange={(e) => updateLocation(idx, { name: e.target.value })}
                     placeholder="Nombre del lugar (ej. Bodega Norte)"
                   />
-                  <button type="button" onClick={() => removeLocation(idx)} className="text-xs text-red-600 hover:text-red-700 flex-shrink-0 px-2 py-2">Quitar</button>
+                  <button type="button" onClick={() => removeLocation(idx)} aria-label="Quitar lugar" title="Quitar lugar" className="w-11 h-11 rounded-lg text-red-600 hover:bg-red-50 active:bg-red-100 flex items-center justify-center flex-shrink-0 transition-colors"><Trash2 className="w-5 h-5" aria-hidden="true" /></button>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <Input
@@ -791,7 +792,7 @@ export function SettingsPage() {
                   onChange={(e) => updateOpType(idx, { label: e.target.value })}
                   placeholder="Nombre del tipo"
                 />
-                <button type="button" onClick={() => removeOpType(idx)} className="text-xs text-red-600 hover:text-red-700 flex-shrink-0 px-2 py-2">Quitar</button>
+                <button type="button" onClick={() => removeOpType(idx)} aria-label="Quitar tipo" title="Quitar tipo" className="w-11 h-11 rounded-lg text-red-600 hover:bg-red-50 active:bg-red-100 flex items-center justify-center flex-shrink-0 transition-colors"><Trash2 className="w-5 h-5" aria-hidden="true" /></button>
               </div>
               <Input
                 value={t.descripcion ?? ''}
@@ -807,7 +808,7 @@ export function SettingsPage() {
           <div className="flex items-center justify-between">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-3)]">Agregar tipo</p>
             {opTypesLimit > 0 && (
-              <span className="text-[10px] text-[var(--color-text-3)]">
+              <span className="text-xs text-[var(--color-text-2)]">
                 {opTypes.length}/{opTypesLimit} tipos
               </span>
             )}

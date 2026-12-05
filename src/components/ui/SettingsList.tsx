@@ -33,7 +33,7 @@ export function SettingsGroup({
         {children}
       </div>
       {footer && (
-        <p className="px-4 text-[11px] leading-snug text-[var(--color-text-3)]">{footer}</p>
+        <p className="px-4 text-xs leading-snug text-[var(--color-text-2)]">{footer}</p>
       )}
     </section>
   )

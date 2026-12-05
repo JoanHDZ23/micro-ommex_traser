@@ -108,8 +108,8 @@
   --color-border: #e2e8f0;
   --color-border-strong: #cbd5e1;
   --color-text: #0f172a;
-  --color-text-2: #475569;
-  --color-text-3: #94a3b8;
+  --color-text-2: #334155;        /* slate-700: más contraste para luz de almacén */
+  --color-text-3: #64748b;        /* slate-500: 4.7:1 sobre blanco (antes #94a3b8, 2.6:1) */
   --color-bg: #f4f6fb;
   --radius: 10px;
   --radius-lg: 14px;
