@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Activity, ArrowDown, ArrowUp, Calendar, ChevronRight, Filter, Package, Search } from 'lucide-react'
+import { Activity, ArrowDown, ArrowUp, Calendar, Camera, ChevronRight, Filter, Package, Search } from 'lucide-react'
 import { apiRequest, type Operation, type PaginatedOperations } from '../lib/api'
 import { OPERATION_LABELS, operationTypeLabel } from '../lib/constants'
 import { getCompanyId } from '../lib/context'
@@ -11,7 +11,7 @@ import {
   Card,
   EmptyState,
   ErrorState,
-  LoadingState,
+  SkeletonList,
   SectionHeader,
   operationStatusLabel,
   operationStatusTone,
@@ -86,6 +86,8 @@ export function HistoryPage() {
   const [filterDate, setFilterDate] = useState<string>('')
   const [filterOperator, setFilterOperator] = useState<string>('')
   const [filterProduct, setFilterProduct] = useState<string>('')
+  // Cantidad de filtros activos (insignia del botón y mensaje del estado vacío).
+  const activeFilters = [filterType, filterDate, filterOperator, filterProduct].filter(Boolean).length
   const [showFilters, setShowFilters] = useState(false)
 
   // Tipos de operación (para resolver labels de tipos personalizados y el filtro).
@@ -145,13 +147,18 @@ export function HistoryPage() {
             onClick={() => setShowFilters(!showFilters)}
             aria-label="Filtros"
             aria-pressed={showFilters}
-            className={`w-11 h-11 rounded-lg flex items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40 focus-visible:outline-none ${
+            className={`relative w-11 h-11 rounded-lg flex items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40 focus-visible:outline-none ${
               showFilters
                 ? 'bg-[var(--color-primary)] text-white'
                 : 'bg-gray-100 text-[var(--color-text-2)]'
             }`}
           >
-            <Filter className="w-5 h-5" />
+            <Filter className="w-5 h-5" aria-hidden="true" />
+            {activeFilters > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-amber-500 text-white text-[11px] font-bold flex items-center justify-center border-2 border-[var(--color-surface)]">
+                {activeFilters}
+              </span>
+            )}
           </button>
         }
       />
@@ -163,7 +170,7 @@ export function HistoryPage() {
             <select
               value={filterType}
               onChange={(e) => { setFilterType(e.target.value); setPage(1) }}
-              className="px-3 py-2 rounded-lg border border-[var(--color-border)] text-xs text-[var(--color-text)] bg-[var(--color-surface)]"
+              className="px-3 min-h-[44px] rounded-lg border border-[var(--color-border-strong)] text-sm text-[var(--color-text)] bg-[var(--color-surface)]"
             >
               <option value="">Todos los tipos</option>
               {(opTypes.length ? opTypes : [
@@ -179,7 +186,7 @@ export function HistoryPage() {
                 type="date"
                 value={filterDate}
                 onChange={(e) => { setFilterDate(e.target.value); setPage(1) }}
-                className="w-full pl-8 pr-3 py-2 rounded-lg border border-[var(--color-border)] text-xs text-[var(--color-text)] bg-[var(--color-surface)]"
+                className="w-full pl-8 pr-3 min-h-[44px] rounded-lg border border-[var(--color-border-strong)] text-sm text-[var(--color-text)] bg-[var(--color-surface)]"
               />
             </div>
           </div>
@@ -189,8 +196,8 @@ export function HistoryPage() {
               type="text"
               value={filterOperator}
               onChange={(e) => { setFilterOperator(e.target.value); setPage(1) }}
-              placeholder="Buscar por operador..."
-              className="w-full pl-9 pr-3 py-2 rounded-lg border border-[var(--color-border)] text-xs text-[var(--color-text)] bg-[var(--color-surface)]"
+              placeholder="Buscar por operador…" aria-label="Buscar por operador"
+              className="w-full pl-9 pr-3 min-h-[44px] rounded-lg border border-[var(--color-border-strong)] text-sm text-[var(--color-text)] bg-[var(--color-surface)]"
             />
           </div>
           <div className="relative">
@@ -199,8 +206,8 @@ export function HistoryPage() {
               type="text"
               value={filterProduct}
               onChange={(e) => { setFilterProduct(e.target.value); setPage(1) }}
-              placeholder="Buscar por nombre/código de producto..."
-              className="w-full pl-9 pr-3 py-2 rounded-lg border border-[var(--color-border)] text-xs text-[var(--color-text)] bg-[var(--color-surface)]"
+              placeholder="Buscar por nombre o código de producto…" aria-label="Buscar por producto"
+              className="w-full pl-9 pr-3 min-h-[44px] rounded-lg border border-[var(--color-border-strong)] text-sm text-[var(--color-text)] bg-[var(--color-surface)]"
             />
           </div>
         </Card>
@@ -208,13 +215,23 @@ export function HistoryPage() {
 
       {/* List */}
       {loading ? (
-        <LoadingState label="Cargando operaciones…" />
+        <SkeletonList rows={5} label="Cargando operaciones…" />
       ) : error ? (
         <ErrorState message={error} onRetry={() => void load()} />
       ) : operations.length === 0 ? (
         <EmptyState
-          icon={<Package className="w-10 h-10 mx-auto" />}
-          title="No se encontraron operaciones"
+          icon={<Package className="w-8 h-8" />}
+          title={activeFilters > 0 ? 'Ninguna operación coincide' : 'Aún no hay operaciones'}
+          description={activeFilters > 0
+            ? 'Prueba con otra fecha, tipo u operador, o limpia los filtros.'
+            : 'Cuando registres una entrada o salida aparecerá aquí.'}
+          action={activeFilters > 0 ? (
+            <Button variant="secondary" onClick={() => { setFilterType(''); setFilterDate(''); setFilterOperator(''); setFilterProduct(''); setPage(1) }}>
+              Limpiar filtros
+            </Button>
+          ) : (
+            <Button onClick={() => navigate('/new')}>Nueva operación</Button>
+          )}
         />
       ) : (
         /* Lista estilo "Chats" (inspiración WhatsApp): items compactos con
@@ -224,7 +241,7 @@ export function HistoryPage() {
             <section key={group.key}>
               {/* Separador de día centrado tipo "pill" (estilo chat) */}
               <div className="flex items-center justify-center py-2 bg-[var(--color-bg)]/60 sticky top-0 z-[1] backdrop-blur">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] text-[10px] font-semibold uppercase tracking-wide text-[var(--color-text-2)] shadow-sm first-letter:uppercase">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-2)] shadow-sm first-letter:uppercase">
                   <Calendar className="w-3 h-3 text-[var(--color-text-3)]" />
                   {group.label}
                   <span className="text-[var(--color-text-3)] font-normal">· {group.items.length}</span>
@@ -240,7 +257,7 @@ export function HistoryPage() {
                       <button
                         type="button"
                         onClick={() => navigate(`/operation/${op.trackingCode}`)}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 min-h-[64px] text-left transition-colors hover:bg-[var(--color-bg)] active:bg-[var(--color-bg)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40 focus-visible:outline-none"
+                        className="w-full flex items-center gap-3 px-3 py-3 min-h-[72px] text-left transition-colors hover:bg-[var(--color-bg)] active:bg-[var(--color-bg)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40 focus-visible:outline-none"
                       >
                         {/* Avatar redondo (estilo contacto de chat) */}
                         <div className={`relative w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0 ${
@@ -255,10 +272,10 @@ export function HistoryPage() {
                         {/* Centro: título + subtítulo (una línea cada uno, como chat) */}
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
-                            <p className="flex-1 text-sm font-semibold text-[var(--color-text)] truncate">
+                            <p className="flex-1 text-[15px] font-semibold text-[var(--color-text)] truncate">
                               {op.trackingCode}
                             </p>
-                            <span className="text-[10px] text-[var(--color-text-3)] flex-shrink-0">
+                            <span className="text-[11px] text-[var(--color-text-2)] flex-shrink-0">
                               {date.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}
                             </span>
                           </div>
@@ -271,7 +288,9 @@ export function HistoryPage() {
                             </p>
                             {/* Burbuja contador de fotos (estilo "no leídos") */}
                             {op.photos.length > 0 && (
-                              <span className="flex-shrink-0 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[var(--color-primary)] text-white text-[10px] font-bold">
+                              <span className="flex-shrink-0 inline-flex items-center gap-1 h-6 px-2 rounded-full bg-[var(--color-primary-bg)] text-[var(--color-primary)] text-[11px] font-bold"
+                                aria-label={`${op.photos.length} fotos`}>
+                                <Camera className="w-3.5 h-3.5" aria-hidden="true" />
                                 {op.photos.length}
                               </span>
                             )}
@@ -298,18 +317,16 @@ export function HistoryPage() {
         <div className="flex items-center justify-center gap-2">
           <Button
             variant="secondary"
-            size="sm"
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={page <= 1}
           >
             Anterior
           </Button>
-          <span className="text-xs text-[var(--color-text-2)]">
-            {page} / {totalPages}
+          <span className="text-sm font-semibold text-[var(--color-text-2)] px-2" aria-live="polite">
+            Página {page} de {totalPages}
           </span>
           <Button
             variant="secondary"
-            size="sm"
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             disabled={page >= totalPages}
           >
