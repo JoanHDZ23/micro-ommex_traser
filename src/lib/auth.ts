@@ -2,8 +2,11 @@
  * Gestión de la sesión por token en el cliente de trazabilidad.
  *
  * Flujo:
- *  - Al arrancar (o cuando se necesita), se "valida" la identidad del usuario
- *    (companyId/user/role del portal) pidiendo un token a POST /auth/session.
+ *  - Al arrancar (o cuando se necesita) se pide al portal (Klock) su JWT por
+ *    postMessage y se canjea en POST /auth/exchange: el servidor toma la
+ *    empresa y el rol del JWT verificado (sesión "verificada").
+ *  - Si no hay portal o el canje falla, se usa el flujo antiguo POST
+ *    /auth/session con la identidad de la URL (mientras el backend lo permita).
  *  - El token se guarda en memoria + sessionStorage y se inyecta en cada
  *    petición al API (Authorization: Bearer).
  *  - Mientras la app esté abierta, un "heartbeat" periódico mantiene vivo el
@@ -13,6 +16,7 @@
  */
 import { getCompanyId, getOperatorName, getUserRole } from './context'
 import { failoverFetch } from './backend-failover'
+import { requestHostToken } from './host-bridge'
 
 const BASE_URL = import.meta.env.VITE_API_URL || '/api'
 
@@ -31,13 +35,13 @@ let _activityBound = false
  * firmado). Solo se usa para saber si el token sigue correspondiendo al usuario
  * actual; la validación real la hace el servidor con la firma.
  */
-function tokenIdentity(token: string): { companyId: string; user: string; role: string } | null {
+function tokenIdentity(token: string): { companyId: string; user: string; role: string; verified: boolean } | null {
   try {
     const body = token.split('.')[0] ?? ''
     const b64 = body.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((body.length + 3) % 4)
     const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
-    const p = JSON.parse(new TextDecoder().decode(bytes)) as { companyId?: string; user?: string; role?: string }
-    return { companyId: String(p.companyId ?? ''), user: String(p.user ?? ''), role: String(p.role ?? '') }
+    const p = JSON.parse(new TextDecoder().decode(bytes)) as { companyId?: string; user?: string; role?: string; v?: number }
+    return { companyId: String(p.companyId ?? ''), user: String(p.user ?? ''), role: String(p.role ?? ''), verified: p.v === 1 }
   } catch {
     return null
   }
@@ -58,12 +62,12 @@ function readStoredToken(): string | null {
   const cid = getCompanyId().trim()
   if (cid) {
     const id = tokenIdentity(t)
-    if (
-      !id
+    // En una sesión verificada el nombre y el rol los pone el servidor (pueden
+    // diferir de la URL); basta con que la empresa coincida.
+    const mismatch = !id
       || id.companyId !== cid
-      || id.user !== getOperatorName().trim()
-      || id.role !== getUserRole().trim()
-    ) {
+      || (!id.verified && (id.user !== getOperatorName().trim() || id.role !== getUserRole().trim()))
+    if (mismatch) {
       _token = null
       try { sessionStorage.removeItem(SS_TOKEN) } catch { /* noop */ }
       return null
@@ -109,7 +113,35 @@ const SESSION_BACKOFF_MS = [800, 1600, 3000]
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /**
- * Pide un token a POST /auth/session con reintento + backoff corto.
+ * Canjea el JWT del portal por una sesión verificada (POST /auth/exchange).
+ * Devuelve null si no hay token del portal o el canje no funciona; entonces se
+ * usa el flujo antiguo (fallback, para no cortar el acceso durante la migración).
+ */
+async function exchangeHostToken(companyId: string): Promise<string | null> {
+  const hostToken = await requestHostToken()
+  if (!hostToken) return null
+  for (let attempt = 0; attempt <= SESSION_RETRIES; attempt++) {
+    try {
+      const res = await failoverFetch(`${BASE_URL}/auth/exchange`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ turnosToken: hostToken, user: getOperatorName(), companyId }),
+      })
+      if (res.ok) {
+        const data = (await res.json()) as { token?: string }
+        return data.token ?? null
+      }
+      if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) return null
+    } catch {
+      // Red o cold start: se reintenta.
+    }
+    if (attempt < SESSION_RETRIES) await sleep(SESSION_BACKOFF_MS[attempt] ?? 3000)
+  }
+  return null
+}
+
+/**
+ * Pide un token a POST /auth/session (flujo antiguo) con reintento + backoff corto.
  * Devuelve el token o null si tras todos los intentos no se obtuvo.
  */
 async function requestSessionToken(companyId: string): Promise<string | null> {
@@ -151,7 +183,7 @@ export async function ensureSession(): Promise<string | null> {
   _creating = (async () => {
     const companyId = getCompanyId()
     if (!companyId) return null
-    const token = await requestSessionToken(companyId)
+    const token = (await exchangeHostToken(companyId)) ?? (await requestSessionToken(companyId))
     if (!token) return null
     storeToken(token)
     markActivity()

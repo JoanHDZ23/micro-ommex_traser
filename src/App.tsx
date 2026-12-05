@@ -9,6 +9,7 @@ import { invalidateTracerFeaturesCache } from './lib/tracer-features'
 import { apiRequest } from './lib/api'
 import { getCompanyId, hasIdentity } from './lib/context'
 import { hydrateDbSettings } from './lib/db-settings'
+import { isAllowedHostOrigin } from './lib/host-bridge'
 
 // Code-splitting por ruta: cada pantalla se descarga solo cuando se visita, así
 // el arranque es más rápido y la primera vista (Home) carga menos JS. Las libs
@@ -68,6 +69,8 @@ export default function App() {
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      // Solo se aceptan mensajes del portal autorizado (Klock).
+      if (!isAllowedHostOrigin(event.origin)) return
       const data = event.data
       if (!data || typeof data !== 'object') return
       if (data.type === 'trazabilidad:refresh') {

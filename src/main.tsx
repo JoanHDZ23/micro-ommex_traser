@@ -5,6 +5,7 @@ import './index.css'
 import { getCompanyId } from './lib/context'
 import { startLocationWatch } from './lib/photo-stamp'
 import { initAuth } from './lib/auth'
+import { listenForHostToken } from './lib/host-bridge'
 
 /** Mantiene una variable CSS con la altura REAL visible del dispositivo. */
 function installAppHeightVar(): void {
@@ -75,6 +76,9 @@ function recoverFromStaleAssets(reason: unknown): void {
 // Initialize context (captures companyId from URL before router changes it)
 getCompanyId()
 installAppHeightVar()
+
+// Escucha desde ya el token que entrega el portal (Klock) por postMessage.
+listenForHostToken()
 
 // Valida la identidad y obtiene el token de sesión. Arranca el heartbeat que
 // mantiene vivo el backend mientras la app esté abierta. La sesión no expira.

@@ -11,6 +11,7 @@ import { OfflineBanner } from './OfflineBanner'
 import { UpdateBanner } from './UpdateBanner'
 import { ScanLookupModal } from './ScanLookupModal'
 import { WhatsAppLinkGate } from './WhatsAppLinkGate'
+import { isAllowedHostOrigin } from '../lib/host-bridge'
 
 export function Layout() {
   const location = useLocation()
@@ -37,6 +38,7 @@ export function Layout() {
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      if (!isAllowedHostOrigin(event.origin)) return
       if (event.data?.type === 'trazabilidad:refresh') {
         invalidateTracerFeaturesCache()
         window.dispatchEvent(new CustomEvent('tracer:refresh'))
