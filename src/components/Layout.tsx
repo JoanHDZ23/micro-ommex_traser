@@ -61,12 +61,13 @@ export function Layout() {
         onClick={() => openScanLookup(undefined, { camera: resolveScanMethod() === 'camera' })}
         aria-label="Escanear producto"
         title="Escanear producto"
-        className={`scan-fab fixed right-3 sm:right-5 z-[900] rounded-full bg-amber-600 text-white shadow-lg shadow-amber-900/20 ring-4 ring-white/70 flex items-center justify-center active:scale-95 transition ${inWizard ? 'w-12 h-12' : 'bottom-5 w-14 h-14'}`}
-        // En el registro, el botón se apoya justo encima de la barra inferior
-        // (su altura real la publica WizardPage en --wizard-bar-h).
+        className={`scan-fab fixed right-3 sm:right-5 z-[900] rounded-full bg-amber-600 text-white shadow-lg shadow-amber-900/20 ring-4 ring-white/70 flex items-center justify-center active:scale-95 transition ${inWizard ? 'w-12 h-12' : 'w-14 h-14'}`}
+        // Si la vista tiene una barra de acciones fija abajo (registro, importar
+        // o editar una tabla), el botón se apoya justo encima: su altura real se
+        // publica en --wizard-bar-h (0 cuando no hay barra).
         style={inWizard
           ? { bottom: 'calc(var(--wizard-bar-h, 6rem) + 0.75rem)' }
-          : { marginBottom: 'env(safe-area-inset-bottom)' }}
+          : { bottom: 'calc(var(--wizard-bar-h, 0px) + 1.25rem)', marginBottom: 'env(safe-area-inset-bottom)' }}
       >
         <ScanLine className="w-6 h-6" />
       </button>}

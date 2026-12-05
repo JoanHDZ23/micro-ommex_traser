@@ -14,7 +14,8 @@ import { BarcodeScanner } from './BarcodeScanner'
 import { ActionMenu, type ActionMenuItem } from './ActionMenu'
 import { SCAN_PRIORITY, useHardwareScanner } from '../lib/hardware-scanner'
 import { SheetListCard } from './sheets/SheetListCard'
-import { Button, EmptyState, ErrorState, Input, LoadingState, ModalSurface, SearchField, SectionHeader, SkeletonList, useConfirm } from './ui'
+import { ImportError, ImportFileChip, ImportSteps } from './sheets/ImportParts'
+import { Button, EmptyState, ErrorState, Input, LoadingState, ModalSurface, SearchField, SectionHeader, SkeletonList, useBottomBarRef, useConfirm } from './ui'
 import { adjustReceived, flushReceived, getReceived, receivedKey, useActiveScope, useReceivedMap } from '../lib/received-store'
 import { rowMarkKeys, type RowMark } from '../lib/mark-keys'
 import { isSearchActive, markBlockReason } from '../lib/mark-guard'
@@ -1443,6 +1444,9 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
     } finally { setLoadingList(false) }
   }
 
+  const importInputRef = useRef<HTMLInputElement | null>(null)
+  const importBarRef = useBottomBarRef()
+
   const resetUpload = () => {
     setFile(null); setPreview(null); setSheetName(''); setError(null)
     setImportMode('new'); setAppendTargetId('')
@@ -2217,7 +2221,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
             )}
 
             {/* Mensajes (visibles en cualquier pestaña) */}
-            {error && <ErrorState message={error} onRetry={() => void loadSheets()} />}
+            {error && listTab !== 'importar' && <ErrorState message={error} onRetry={() => void loadSheets()} />}
             {success && (
               <div className="flex items-start gap-2 p-3 rounded-[var(--radius-lg)] bg-emerald-50 text-emerald-700 text-sm border border-emerald-100">
                 <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" />
@@ -2299,43 +2303,64 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
               ))}
             </div>
 
-            {listTab === 'importar' && (<>
-            {/* ── Subida ── */}
+            {listTab === 'importar' && (() => {
+              const busy = importing || creating || appending
+              const step: 1 | 2 | 3 = busy ? 3 : preview && preview.headers.length > 0 ? 2 : 1
+              const pickOther = () => { resetUpload(); importInputRef.current?.click() }
+              return (<>
+            <ImportSteps step={step} />
+
+            {/* ── Paso 1: elegir archivo ── */}
             <section className="space-y-3">
-              <SectionHeader eyebrow="Paso 1" title="Subir documento" />
-              <label className="block">
-                <div className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-[var(--color-border)] rounded-[var(--radius-lg)] p-6 cursor-pointer hover:border-emerald-400 hover:bg-emerald-50/40 transition-colors bg-[var(--color-surface)]">
-                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-400 to-green-600 flex items-center justify-center text-white shadow-sm">
-                    <Upload className="w-6 h-6" />
-                  </div>
-                  <p className="text-sm font-semibold text-[var(--color-text)]">
-                    {file ? file.name : 'Selecciona un archivo o toca aquí'}
-                  </p>
-                  <p className="text-[11px] text-[var(--color-text-3)]">Formatos admitidos: CSV, Excel (.xlsx) o PDF con tablas</p>
-                  <input
-                    type="file"
-                    accept={ACCEPTED}
-                    className="hidden"
-                    onChange={(e) => void handleFile(e.target.files?.[0] ?? null)}
-                  />
-                </div>
-              </label>
+              <input
+                ref={importInputRef}
+                type="file"
+                accept={ACCEPTED}
+                className="hidden"
+                aria-label="Elegir archivo para importar"
+                onChange={(e) => { void handleFile(e.target.files?.[0] ?? null); e.target.value = '' }}
+              />
+              {file ? (
+                <ImportFileChip
+                  name={file.name}
+                  detail={parsing ? 'Leyendo el documento…'
+                    : preview && preview.headers.length > 0
+                      ? `${preview.rows.length.toLocaleString('es-CO')} fila(s) · ${preview.headers.length} columna(s)`
+                      : undefined}
+                  onChange={pickOther}
+                  disabled={busy || parsing}
+                />
+              ) : (
+                <button type="button" onClick={() => importInputRef.current?.click()}
+                  className="w-full flex flex-col items-center justify-center gap-2 border-2 border-dashed border-[var(--color-border)] rounded-[var(--radius-lg)] p-6 cursor-pointer hover:border-emerald-400 hover:bg-emerald-50/40 transition-colors bg-[var(--color-surface)]">
+                  <span className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-400 to-green-600 flex items-center justify-center text-white shadow-sm">
+                    <Upload className="w-6 h-6" aria-hidden="true" />
+                  </span>
+                  <span className="text-[15px] font-semibold text-[var(--color-text)]">Elegir archivo</span>
+                  <span className="text-xs text-[var(--color-text-3)]">CSV, Excel (.xlsx, .xls) o PDF con tablas. La primera fila debe tener los encabezados.</span>
+                </button>
+              )}
 
               {parsing && <LoadingState label="Leyendo el documento…" />}
+              {error && (
+                <ImportError
+                  error={error}
+                  fallbackTitle={preview ? 'No se pudo guardar la tabla' : 'No se pudo leer el documento'}
+                  onPickOther={busy ? undefined : pickOther}
+                />
+              )}
             </section>
 
-            {/* ── Vista previa + filtro ── */}
+            {/* ── Paso 2: revisar y elegir destino ── */}
             {preview && preview.headers.length > 0 && (
               <section className="space-y-3">
-                <SectionHeader eyebrow="Paso 2" title="Confirmar datos" />
-
                 {/* Destino: tabla nueva o agregar a una existente */}
                 <div role="radiogroup" aria-label="Destino de los datos" className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)]">
                   {([['new', 'Tabla nueva'], ['append', 'Agregar a una existente']] as const).map(([id, label]) => (
                     <button key={id} type="button" role="radio" aria-checked={importMode === id}
                       onClick={() => setImportMode(id)}
                       disabled={id === 'append' && sheets.length === 0}
-                      className={`py-2 rounded-lg text-xs sm:text-sm font-semibold disabled:opacity-40 ${importMode === id ? 'bg-[var(--color-surface)] shadow text-[var(--color-text)]' : 'text-[var(--color-text-3)]'}`}>
+                      className={`min-h-[44px] px-2 rounded-lg text-sm font-semibold disabled:opacity-40 ${importMode === id ? 'bg-[var(--color-surface)] shadow text-[var(--color-text)]' : 'text-[var(--color-text-3)]'}`}>
                       {label}
                     </button>
                   ))}
@@ -2416,60 +2441,67 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                   )
                 })()}
 
+                <div className="flex items-baseline justify-between gap-2 pt-1">
+                  <p className="text-sm font-bold text-[var(--color-text)]">Vista previa</p>
+                  <p className="text-xs text-[var(--color-text-3)]">
+                    {preview.rows.length.toLocaleString('es-CO')} fila(s) · {preview.headers.length} columna(s)
+                  </p>
+                </div>
                 <DataTable headers={preview.headers} rows={preview.rows} />
 
-                {importMode === 'append' ? (
-                <div className="space-y-2">
+                {/* ── Paso 3: guardar (barra fija abajo, siempre a la vista) ── */}
+                <div ref={importBarRef}
+                  className="ui-action-bar sticky bottom-0 z-20 -mx-4 px-4 pt-3 bg-[var(--color-surface)] border-t border-[var(--color-border)] shadow-[0_-6px_16px_-8px_rgba(15,23,42,0.18)] space-y-2">
+                {importMode === 'append' ? (<>
                   <Button variant="success" fullWidth
                     onClick={() => void handleAppend()}
                     loading={appending}
                     disabled={!appendTargetId}
                     leftIcon={<Plus className="w-4 h-4" />}>
-                    Agregar {preview.rows.length} fila(s) a la tabla
+                    {appending ? 'Agregando filas…' : `Agregar ${preview.rows.length.toLocaleString('es-CO')} fila(s) a la tabla`}
                   </Button>
-                  <Button variant="ghost" size="sm" fullWidth onClick={resetUpload} disabled={appending}
+                  <Button variant="ghost" fullWidth onClick={resetUpload} disabled={appending}
                     className="text-[var(--color-text-3)]">
                     Cancelar
                   </Button>
-                </div>
-                ) : (
-                <div className="space-y-2">
+                </>) : (<>
                   {/* Acción principal: importar y usar los datos dentro de la app */}
                   <Button variant="success" fullWidth
                     onClick={() => void handleImport()}
                     loading={importing}
                     disabled={creating || !sheetName.trim()}
                     leftIcon={<Database className="w-4 h-4" />}>
-                    Importar tabla a la app
+                    {importing ? 'Guardando tabla…' : 'Importar tabla a la app'}
                   </Button>
-
-                  {/* Acción secundaria: además crear la Google Sheet en Drive */}
-                  <Button variant="secondary" fullWidth
-                    onClick={() => void handleCreate()}
-                    loading={creating}
-                    disabled={importing || !sheetName.trim()}
-                    leftIcon={<FileSpreadsheet className="w-4 h-4" />}>
-                    Importar y crear en Google Sheets
-                  </Button>
-
-                  <Button variant="ghost" size="sm" fullWidth
-                    onClick={resetUpload}
-                    disabled={creating || importing}
-                    className="text-[var(--color-text-3)]">
-                    Cancelar
-                  </Button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button variant="ghost" fullWidth
+                      onClick={resetUpload}
+                      disabled={creating || importing}
+                      className="text-[var(--color-text-3)]">
+                      Cancelar
+                    </Button>
+                    {/* Acción secundaria: además crear la Google Sheet en Drive */}
+                    <Button variant="secondary" fullWidth
+                      onClick={() => void handleCreate()}
+                      loading={creating}
+                      disabled={importing || !sheetName.trim()}
+                      leftIcon={<FileSpreadsheet className="w-4 h-4" />}>
+                      Y en Google Sheets
+                    </Button>
+                  </div>
+                </>)}
                 </div>
-                )}
 
                 {importMode === 'new' && (
-                <p className="text-[11px] text-[var(--color-text-3)] text-center">
-                  "Importar a la app" guarda los datos para verlos y editarlos aquí. La segunda opción además crea la hoja en Google Sheets.
+                <p className="text-xs text-[var(--color-text-3)] text-center">
+                  "Importar tabla a la app" guarda los datos para verlos y marcarlos aquí. "Y en Google Sheets" además crea la hoja en tu Drive.
                 </p>
                 )}
               </section>
             )}
 
-            </>)}
+                        </>)
+            })()}
 
             {/* ── Hojas existentes ── */}
             {listTab === 'tablas' && (
