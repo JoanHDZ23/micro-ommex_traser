@@ -12,7 +12,7 @@ import { WhatsAppSync } from '../components/WhatsAppSync'
 import { EMPTY_PENDING, WaContactsPicker, commitPending, pendingTo, useGroupNames, type PendingContact } from '../components/WaContactsPicker'
 import { chatLabel, formatPhone, isGroupJid } from '../lib/wa-contacts'
 import { useTracerFeatures } from '../lib/tracer-features'
-import { Badge, Button, Card, ErrorState, LoadingState, Modal, operationStatusLabel, operationStatusTone } from '../components/ui'
+import { Badge, Button, Card, EmptyState, ErrorState, Modal, Skeleton, operationStatusLabel, operationStatusTone } from '../components/ui'
 
 const DETAIL_GUIDE: GuideStep[] = [
   {
@@ -114,8 +114,14 @@ export function OperationDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex-1 flex items-center justify-center p-8">
-        <LoadingState label="Cargando operación…" />
+      <div className="p-3 sm:p-5 space-y-3 max-w-3xl mx-auto w-full" role="status" aria-busy="true">
+        <span className="sr-only">Cargando operación…</span>
+        <Skeleton className="h-56 w-full rounded-3xl" />
+        <Skeleton className="h-32 w-full rounded-3xl" />
+        <div className="grid grid-cols-2 gap-2.5">
+          <Skeleton className="h-40 rounded-2xl" />
+          <Skeleton className="h-40 rounded-2xl" />
+        </div>
       </div>
     )
   }
@@ -134,10 +140,12 @@ export function OperationDetailPage() {
   if (!operation) {
     return (
       <div className="p-4">
-        <p className="text-sm text-gray-500">Operación no encontrada.</p>
-        <button onClick={() => navigate('/history')} className="text-sm text-[var(--color-primary)] mt-2">
-          ← Volver al historial
-        </button>
+        <EmptyState
+          icon={<Package className="w-8 h-8" />}
+          title="Operación no encontrada"
+          description="Puede que se haya eliminado o que el código no sea correcto."
+          action={<Button variant="secondary" leftIcon={<ArrowLeft className="w-4 h-4" />} onClick={() => navigate('/history')}>Volver al historial</Button>}
+        />
       </div>
     )
   }
@@ -151,19 +159,16 @@ export function OperationDetailPage() {
       <section className="detail-hero rounded-3xl p-4 sm:p-5 space-y-4">
         <div className="flex items-start gap-3">
           <button onClick={() => navigate('/history')} aria-label="Volver al historial"
-            className="detail-hero__back w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0 active:scale-95 transition-transform">
+            className="detail-hero__back w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0 active:scale-95 transition-transform">
             <ArrowLeft className="w-5 h-5" />
           </button>
           <div className="flex-1 min-w-0">
-            <p className="detail-hero__muted text-[10px] font-semibold uppercase tracking-[0.16em]">Detalle de operación</p>
+            <p className="detail-hero__muted text-[11px] font-semibold uppercase tracking-[0.12em]">Detalle de operación</p>
             <h2 className="text-lg sm:text-xl font-bold truncate leading-tight">{operation.trackingCode}</h2>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               <span className="detail-hero__chip rounded-full px-2.5 py-0.5 text-[11px] font-semibold truncate max-w-full">
                 {operationTypeLabel(operation.operationType, opTypes)}
               </span>
-              {operation.vehiclePlate && (
-                <span className="detail-hero__chip rounded-full px-2.5 py-0.5 text-[11px] font-semibold truncate max-w-full">{operation.vehiclePlate}</span>
-              )}
             </div>
           </div>
           <Badge tone={operationStatusTone(operation.status)}>
@@ -171,7 +176,7 @@ export function OperationDetailPage() {
           </Badge>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           <InfoCard icon={User} tone="blue" label="Operador" value={operation.operatorName} />
           <InfoCard icon={Calendar} tone="purple" label="Fecha" value={date.toLocaleDateString('es-CO')} />
           {operation.vehiclePlate && <InfoCard icon={FileText} tone="blue" label="Detalle" value={operation.vehiclePlate} />}
@@ -193,9 +198,10 @@ export function OperationDetailPage() {
         <Button
           variant="primary"
           fullWidth
-          leftIcon={<Camera className="w-4 h-4" />}
+          size="lg"
+          leftIcon={<Camera className="w-5 h-5" />}
           onClick={() => navigate(`/wizard/${operation.trackingCode}`)}
-          className="shadow-sm"
+          className="shadow-md shadow-blue-900/20"
         >
           Continuar registro
         </Button>
@@ -237,7 +243,7 @@ export function OperationDetailPage() {
       )}
 
       {/* Acción destructiva separada del resto */}
-      <div className="pt-2 mt-1 border-t border-gray-100">
+      <div className="pt-2 mt-1 border-t border-[var(--color-border)]">
         <DeleteButton trackingCode={operation.trackingCode} />
       </div>
       </section>
@@ -273,11 +279,11 @@ export function OperationDetailPage() {
               <div className="flex items-center gap-2">
                 <span className="w-1.5 self-stretch rounded-full bg-amber-400 flex-shrink-0" aria-hidden="true" />
                 <p className="text-sm font-semibold flex-1 min-w-0 truncate">{product.productCode}</p>
-                {product.isLineaBlanca && <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 font-medium">L.B</span>}
-                <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-600">{product.photos.length} fotos</span>
+                {product.isLineaBlanca && <span className="text-[11px] px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 font-semibold">Línea blanca</span>}
+                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--color-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-text-2)]"><Camera className="w-3.5 h-3.5" aria-hidden="true" />{product.photos.length}</span>
               </div>
               {product.labelData && Object.values(product.labelData).some(Boolean) && (
-                <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 px-2 py-1.5 rounded bg-gray-50 border border-gray-100 text-[10px] text-gray-600">
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 px-3 py-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-xs text-[var(--color-text-2)] [&_span]:text-[var(--color-text-3)]">
                   {product.labelData.poNumber && <p><span className="font-medium">PO:</span> {product.labelData.poNumber}</p>}
                   {product.labelData.np && <p><span className="font-medium">NP:</span> {product.labelData.np}</p>}
                   {product.labelData.sku && <p><span className="font-medium">SKU:</span> {product.labelData.sku}</p>}
@@ -295,7 +301,7 @@ export function OperationDetailPage() {
                 </div>
               )}
               {product.photos.length === 0 && (
-                <p className="text-xs text-gray-400 text-center py-2">Sin fotos registradas</p>
+                <p className="text-xs text-amber-700 bg-amber-50 rounded-lg text-center py-2">Sin fotos registradas</p>
               )}
             </Card>
           ))}
@@ -312,8 +318,8 @@ export function OperationDetailPage() {
               {lightbox.productCode && <p className="text-xs text-white/70">{lightbox.productCode}</p>}
               {lightbox.comment && <p className="text-xs text-white/60 mt-0.5">💬 {lightbox.comment}</p>}
             </div>
-            <button className="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center" onClick={() => setLightbox(null)}>
-              <X className="w-5 h-5 text-white" />
+            <button className="w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center flex-shrink-0" aria-label="Cerrar foto" onClick={() => setLightbox(null)}>
+              <X className="w-6 h-6 text-white" aria-hidden="true" />
             </button>
           </div>
 
@@ -793,13 +799,13 @@ function InfoCard({ icon: Icon, label, value, tone = 'blue' }: {
   tone?: keyof typeof INFO_TONES
 }) {
   return (
-    <div className="detail-hero__info min-h-[3.75rem] rounded-2xl px-2.5 py-2 flex items-center gap-2.5 min-w-0">
+    <div className="detail-hero__info min-h-[3.25rem] rounded-2xl px-2.5 py-2 flex items-center gap-2.5 min-w-0">
       <span className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 ${INFO_TONES[tone]}`}>
         <Icon className="w-4 h-4" />
       </span>
       <div className="min-w-0">
-        <p className="detail-hero__muted text-[9px] font-semibold tracking-wide uppercase">{label}</p>
-        <p className="text-xs font-semibold truncate">{value}</p>
+        <p className="detail-hero__muted text-[10px] font-semibold tracking-wide uppercase">{label}</p>
+        <p className="text-sm font-semibold truncate" title={value}>{value}</p>
       </div>
     </div>
   )
