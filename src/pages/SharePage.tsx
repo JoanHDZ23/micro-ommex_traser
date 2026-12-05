@@ -47,7 +47,12 @@ export function SharePage() {
     if (!trackingCode) return
     setLoading(true)
     try {
-      const op = await apiRequest<Operation>(`/operations/${trackingCode}`)
+      // Enlace público firmado (?s=...): no requiere sesión. Sin firma se usa la
+      // ruta protegida (funciona solo con una sesión de Tracer abierta).
+      const signature = new URLSearchParams(window.location.search).get('s')
+      const op = signature
+        ? await apiRequest<Operation>(`/public/share/${encodeURIComponent(trackingCode)}?s=${encodeURIComponent(signature)}`)
+        : await apiRequest<Operation>(`/operations/${trackingCode}`)
       setOperation(op)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Operación no encontrada')

@@ -6,7 +6,7 @@ import { failoverFetch } from './backend-failover'
 const BASE_URL = import.meta.env.VITE_API_URL || '/api'
 
 /** Endpoints de autenticación: no requieren token previo (lo emiten). */
-const AUTH_ENDPOINT = /^\/auth\//
+const AUTH_ENDPOINT = /^\/(auth|public)\//  // rutas sin token (login y enlaces públicos)
 
 /** Métodos que modifican datos y deben encolarse si hay offline. */
 const MUTATION_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE'])
