@@ -3760,7 +3760,7 @@ export function WizardPage() {
               <Plus className={`w-6 h-6 text-[var(--color-text-2)] transition-transform ${showPlusMenu ? 'rotate-45' : ''}`} aria-hidden="true" />
             </button>
             {/* Message input */}
-            <div className="flex-1 flex items-center bg-[var(--color-bg)] border border-[var(--color-border)] focus-within:border-[var(--color-primary)] rounded-3xl pl-1 pr-3 min-h-[44px] transition-colors">
+            <div className="flex-1 min-w-0 flex items-center bg-[var(--color-bg)] border border-[var(--color-border)] focus-within:border-[var(--color-primary)] rounded-3xl pl-1 pr-3 min-h-[44px] transition-colors">
               <button onClick={() => setShowTemplates(!showTemplates)} aria-label="Textos guardados" title="Textos guardados"
                 className="w-9 h-9 rounded-full text-[var(--color-text-3)] hover:text-[var(--color-primary)] flex items-center justify-center flex-shrink-0">
                 <Package className="w-[18px] h-[18px]" aria-hidden="true" />
@@ -3788,7 +3788,7 @@ export function WizardPage() {
                 placeholder="Escribe una nota…"
                 aria-label="Nota del registro"
                 rows={1}
-                className="flex-1 bg-transparent text-[var(--color-text)] text-[15px] py-2.5 placeholder:text-[var(--color-text-3)] resize-none outline-none max-h-[100px] focus-visible:outline-none"
+                className="flex-1 min-w-0 bg-transparent text-[var(--color-text)] text-[15px] py-2.5 placeholder:text-[var(--color-text-3)] resize-none outline-none max-h-[100px] focus-visible:outline-none"
                 style={{ height: 'auto' }}
               />
             </div>
