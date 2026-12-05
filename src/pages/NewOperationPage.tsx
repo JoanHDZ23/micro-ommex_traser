@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Activity, ArrowDown, ArrowRight, ArrowUp, CheckCircle2, MapPin, ShieldCheck, Truck, UserRound, X } from 'lucide-react'
+import { Activity, ArrowDown, ArrowRight, ArrowUp, Camera, CheckCircle2, MapPin, ShieldCheck, Truck, UserRound, X } from 'lucide-react'
 import { apiRequest, getLocations, readCachedOperationTypes, type CompanyLocation, type CreateOperationPayload, type LocationRef, type Operation, type OperationType } from '../lib/api'
 import { operationTypeLabel } from '../lib/constants'
 import { getCompanyId, getOperatorName } from '../lib/context'
@@ -479,11 +479,11 @@ export function NewOperationPage() {
               boxShadow: '0 10px 20px -10px color-mix(in srgb, var(--color-primary) 45%, transparent)',
             }}
           >
-            {loading ? 'Creando...' : '🚀 Iniciar registro fotográfico'}
+            {loading ? 'Creando registro…' : <><Camera className="w-5 h-5" aria-hidden="true" /> Iniciar registro fotográfico</>}
           </Button>
           {!canSubmit && (
-            <p className="text-[11px] text-center text-[var(--color-text-3)] mt-2 flex items-center justify-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5 opacity-60" />
+            <p className="text-xs text-center text-[var(--color-text-2)] mt-2 flex items-center justify-center gap-1.5" role="status">
+              <CheckCircle2 className="w-4 h-4 opacity-70" aria-hidden="true" />
               Completa el nombre del operador para continuar.
             </p>
           )}
