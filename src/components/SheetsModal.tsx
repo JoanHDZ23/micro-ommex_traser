@@ -14,7 +14,8 @@ import { BarcodeScanner } from './BarcodeScanner'
 import { ActionMenu, type ActionMenuItem } from './ActionMenu'
 import { SCAN_PRIORITY, useHardwareScanner } from '../lib/hardware-scanner'
 import { SheetListCard } from './sheets/SheetListCard'
-import { ImportError, ImportFileChip, ImportSteps } from './sheets/ImportParts'
+import { ImportColumnPicker, ImportError, ImportFileChip, ImportSteps } from './sheets/ImportParts'
+import { pickColumns } from '../lib/pick-columns'
 import { Button, EmptyState, ErrorState, Input, LoadingState, ModalSurface, SearchField, SectionHeader, SkeletonList, useBottomBarRef, useConfirm } from './ui'
 import { adjustReceived, flushReceived, getReceived, receivedKey, useActiveScope, useReceivedMap } from '../lib/received-store'
 import { rowMarkKeys, type RowMark } from '../lib/mark-keys'
@@ -1128,6 +1129,16 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
   const [appendSkipDup, setAppendSkipDup] = useState(true)
   const [appendAddCols, setAppendAddCols] = useState(true)
   const [appending, setAppending] = useState(false)
+  // Columnas del documento que el usuario quitó (vacío = importar todas).
+  const [excludedCols, setExcludedCols] = useState<Set<number>>(() => new Set())
+  const keptCols = useMemo(
+    () => (preview ? preview.headers.map((_, i) => i).filter((i) => !excludedCols.has(i)) : []),
+    [preview, excludedCols],
+  )
+  // Tabla tal como se va a guardar: solo las columnas elegidas.
+  const picked = useMemo(() => (preview ? pickColumns(preview, keptCols) : null), [preview, keptCols])
+  // Se envía al servidor solo si el usuario quitó alguna columna.
+  const columnsBody = excludedCols.size > 0 ? { columns: keptCols } : {}
 
   // Listado de sheets existentes
   const [sheets, setSheets] = useState<CompanySheet[]>([])
@@ -1508,13 +1519,13 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
 
   const resetUpload = () => {
     setFile(null); setPreview(null); setSheetName(''); setError(null)
-    setImportMode('new'); setAppendTargetId('')
+    setImportMode('new'); setAppendTargetId(''); setExcludedCols(new Set())
   }
 
   // Agrega las filas del documento a una tabla existente. Las columnas se
   // emparejan por NOMBRE; las filas nuevas van al final (no cambian las marcas).
   const handleAppend = async () => {
-    if (!preview) return
+    if (!preview || !picked) return
     const target = sheets.find((s) => s.id === appendTargetId)
     if (!target) { setError('Elige la tabla a la que agregar los datos.'); return }
     if (!companyId) { setError('No se encontró el ID de empresa.'); return }
@@ -1532,7 +1543,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
       const local = getLocalTable(companyId, target.id)
       if (local) {
         // Tabla guardada solo en este dispositivo.
-        const r = appendRows(local.headers, local.rows, preview.headers, preview.rows, opts)
+        const r = appendRows(local.headers, local.rows, picked.headers, picked.rows, opts)
         if (r.added === 0) { setError('No se agregó ninguna fila: todas estaban vacías o sus códigos ya existen en la tabla.'); return }
         if (!updateLocalTableRows(companyId, target.id, r.rows, r.headers)) { setError('No se pudo guardar en este dispositivo.'); return }
         setSheets((prev) => prev.map((s) => (s.id === target.id ? { ...s, rowCount: r.rows.length, columns: r.headers } : s)))
@@ -1543,7 +1554,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
           headers: string[]; rowCount: number; syncPending?: boolean
         }>(`/sheets/${encodeURIComponent(target.id)}/append`, {
           method: 'POST',
-          body: { companyId, headers: preview.headers, rows: preview.rows, ...opts },
+          body: { companyId, headers: picked.headers, rows: picked.rows, ...opts },
         })
         setSheets((prev) => prev.map((s) => (s.id === target.id
           ? { ...s, rowCount: r.rowCount, columns: r.headers, syncPending: r.syncPending } : s)))
@@ -1578,7 +1589,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
   }
 
   const handleFile = async (f: File | null) => {
-    setError(null); setSuccess(null); setPreview(null)
+    setError(null); setSuccess(null); setPreview(null); setExcludedCols(new Set())
     if (!f) { setFile(null); return }
     setFile(f)
     setSheetName(f.name.replace(/\.[^.]+$/, ''))
@@ -1616,7 +1627,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
       const base64 = await fileToBase64(file)
       const res = await apiRequest<{ message: string; sheet: CompanySheet }>('/sheets', {
         method: 'POST',
-        body: { companyId, fileName: file.name, mimeType: file.type, base64, sheetName: sheetName.trim() },
+        body: { companyId, fileName: file.name, mimeType: file.type, base64, sheetName: sheetName.trim(), ...columnsBody },
       })
       setSuccess(`✓ Hoja "${res.sheet.sheetName}" creada con ${res.sheet.rowCount} fila(s).`)
       setSheets((prev) => [res.sheet, ...prev])
@@ -1638,7 +1649,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
       const base64 = await fileToBase64(file)
       const res = await apiRequest<{ message: string; sheet: CompanySheet }>('/sheets/import', {
         method: 'POST',
-        body: { companyId, fileName: file.name, mimeType: file.type, base64, sheetName: name },
+        body: { companyId, fileName: file.name, mimeType: file.type, base64, sheetName: name, ...columnsBody },
       })
       setSuccess(`✓ Tabla "${res.sheet.sheetName}" importada con ${res.sheet.rowCount} fila(s). Disponible en todos los dispositivos.`)
       setSheets((prev) => [res.sheet, ...prev])
@@ -1651,7 +1662,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
         setError('La función "Documentos a Sheets" no está habilitada para esta empresa. Pídele al administrador que la active en Configuración para guardar las tablas en la nube (visibles desde cualquier dispositivo).')
       } else {
         // Fallo de red real: respaldo local, avisando que es solo en este dispositivo.
-        const meta = saveLocalTable(companyId, name, file.name, preview)
+        const meta = saveLocalTable(companyId, name, file.name, picked ?? preview)
         setSuccess(`⚠️ Tabla "${meta.sheetName}" guardada SOLO en este dispositivo (sin conexión al servidor). No se verá en otros dispositivos.`)
         setSheets((prev) => [meta, ...prev])
         resetUpload()
@@ -2423,8 +2434,12 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
             </section>
 
             {/* ── Paso 2: revisar y elegir destino ── */}
-            {preview && preview.headers.length > 0 && (
+            {preview && picked && preview.headers.length > 0 && (
               <section className="space-y-3">
+                {preview.headers.length > 1 && (
+                  <ImportColumnPicker headers={preview.headers} excluded={excludedCols} onChange={setExcludedCols} disabled={busy} />
+                )}
+
                 {/* Destino: tabla nueva o agregar a una existente */}
                 <div role="radiogroup" aria-label="Destino de los datos" className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)]">
                   {([['new', 'Tabla nueva'], ['append', 'Agregar a una existente']] as const).map(([id, label]) => (
@@ -2446,7 +2461,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                   />
                 ) : (() => {
                   const target = sheets.find((s) => s.id === appendTargetId)
-                  const match = target ? columnMatch(target.columns ?? [], preview.headers) : null
+                  const match = target ? columnMatch(target.columns ?? [], picked.headers) : null
                   return (
                     <div className="space-y-2.5 p-3 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)]">
                       <label className="block space-y-1">
@@ -2490,19 +2505,19 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                 {/* Revisión del documento: códigos repetidos o vacíos antes de guardar */}
                 {(() => {
                   const target = importMode === 'append' ? sheets.find((s) => s.id === appendTargetId) : undefined
-                  let codeIdx = guessCodeColumn(preview.headers)
+                  let codeIdx = guessCodeColumn(picked.headers)
                   if (target) {
                     const name = target.columns?.[getSheetColumns(companyId, target.id).codeColumn] ?? ''
-                    codeIdx = preview.headers.findIndex((h) => normKey(h) === normKey(name))
+                    codeIdx = picked.headers.findIndex((h) => normKey(h) === normKey(name))
                   }
                   if (codeIdx < 0) return null
-                  const issues = codeColumnIssues(preview.rows, codeIdx)
+                  const issues = codeColumnIssues(picked.rows, codeIdx)
                   if (issues.duplicates === 0 && issues.empty === 0) return null
                   return (
                     <div role="alert" className="flex items-start gap-2 p-3 rounded-[var(--radius-lg)] bg-amber-50 border border-amber-200 text-amber-800 text-xs">
                       <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                       <div className="space-y-0.5">
-                        <p className="font-semibold">Revisa la columna “{preview.headers[codeIdx] || `Columna ${codeIdx + 1}`}” antes de guardar:</p>
+                        <p className="font-semibold">Revisa la columna “{picked.headers[codeIdx] || `Columna ${codeIdx + 1}`}” antes de guardar:</p>
                         {issues.duplicates > 0 && (
                           <p>{issues.duplicates} fila(s) con código repetido{issues.duplicateCodes.length ? ` (${issues.duplicateCodes.join(', ')}${issues.duplicates > issues.duplicateCodes.length ? '…' : ''})` : ''}. Cada fila se marcará por separado.</p>
                         )}
@@ -2515,10 +2530,10 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                 <div className="flex items-baseline justify-between gap-2 pt-1">
                   <p className="text-sm font-bold text-[var(--color-text)]">Vista previa</p>
                   <p className="text-xs text-[var(--color-text-3)]">
-                    {preview.rows.length.toLocaleString('es-CO')} fila(s) · {preview.headers.length} columna(s)
+                    {picked.rows.length.toLocaleString('es-CO')} fila(s) · {picked.headers.length} columna(s)
                   </p>
                 </div>
-                <DataTable headers={preview.headers} rows={preview.rows} />
+                <DataTable headers={picked.headers} rows={picked.rows} />
 
                 {/* ── Paso 3: guardar (barra fija abajo, siempre a la vista) ── */}
                 <div ref={importBarRef}
@@ -2529,7 +2544,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                     loading={appending}
                     disabled={!appendTargetId}
                     leftIcon={<Plus className="w-4 h-4" />}>
-                    {appending ? 'Agregando filas…' : `Agregar ${preview.rows.length.toLocaleString('es-CO')} fila(s) a la tabla`}
+                    {appending ? 'Agregando filas…' : `Agregar ${picked.rows.length.toLocaleString('es-CO')} fila(s) a la tabla`}
                   </Button>
                   <Button variant="ghost" fullWidth onClick={resetUpload} disabled={appending}
                     className="text-[var(--color-text-3)]">

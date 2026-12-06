@@ -73,3 +73,50 @@ export function ImportError({ error, fallbackTitle, onPickOther, onRetry }: {
     </div>
   )
 }
+
+/**
+ * Elegir qué columnas del documento se importan. `excluded` guarda las que el
+ * usuario quitó (vacío = todas). Al menos una columna debe quedar marcada.
+ */
+export function ImportColumnPicker({ headers, excluded, onChange, disabled }: {
+  headers: string[]; excluded: Set<number>; onChange: (next: Set<number>) => void; disabled?: boolean
+}) {
+  const total = headers.length
+  const selected = total - excluded.size
+  const toggle = (i: number) => {
+    const next = new Set(excluded)
+    if (next.has(i)) next.delete(i)
+    else if (selected > 1) next.add(i)
+    onChange(next)
+  }
+  return (
+    <fieldset className="p-3 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] space-y-2.5" disabled={disabled}>
+      <div className="flex items-center justify-between gap-2">
+        <legend className="text-sm font-bold text-[var(--color-text)] float-left">Columnas a importar</legend>
+        <span className="text-xs text-[var(--color-text-3)]" aria-live="polite">{selected} de {total}</span>
+      </div>
+      <p className="text-xs text-[var(--color-text-3)] clear-both">Toca una columna para quitarla o volver a incluirla. Solo se guardan las marcadas.</p>
+      <div className="flex flex-wrap gap-1.5">
+        {headers.map((h, i) => {
+          const on = !excluded.has(i)
+          return (
+            <button key={i} type="button" role="checkbox" aria-checked={on}
+              onClick={() => toggle(i)}
+              title={on && selected === 1 ? 'Debe quedar al menos una columna' : undefined}
+              className={`inline-flex items-center gap-1.5 min-h-[36px] max-w-full px-3 rounded-full border text-[13px] font-medium transition-colors ${on
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                : 'bg-[var(--color-bg)] border-[var(--color-border)] text-[var(--color-text-3)] line-through decoration-1'}`}>
+              <span className={`w-4 h-4 rounded flex items-center justify-center flex-shrink-0 border ${on ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-[var(--color-border)] bg-[var(--color-surface)]'}`}>
+                {on && <Check className="w-3 h-3" aria-hidden="true" />}
+              </span>
+              <span className="truncate">{h?.trim() || `Columna ${i + 1}`}</span>
+            </button>
+          )
+        })}
+      </div>
+      {excluded.size > 0 && (
+        <Button variant="ghost" onClick={() => onChange(new Set())}>Incluir todas</Button>
+      )}
+    </fieldset>
+  )
+}
