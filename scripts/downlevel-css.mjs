@@ -3,8 +3,9 @@
 // 1) lightningcss degrada color-mix(), nesting, etc. a fallbacks.
 // 2) Desenvuelve los bloques @layer (no soportados por Chrome <99) al nivel raíz,
 //    manteniendo el orden de la cascada tal como los emite Tailwind v4.
-// 3) Elimina reglas @property (Chrome <85) — solo definen valores iniciales de
-//    custom properties que ya tienen fallback en las utilidades.
+// 3) Cambia las reglas @property (Chrome <85) por una regla `*, ::before,
+//    ::after, ::backdrop` con sus valores iniciales. Sin ellos, utilidades como
+//    `border` (border-style: var(--tw-border-style)) quedan SIN borde.
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { transform, browserslistToTargets } from 'lightningcss'
@@ -36,6 +37,18 @@ function stripAtRuleBlocks(css, atRuleName) {
     i = j // saltar el bloque completo
   }
   return out
+}
+
+/** Valores iniciales de las reglas @property, como una regla universal. */
+function propertyDefaults(css) {
+  const decls = []
+  const re = /@property\s+(--[\w-]+)\s*\{([^}]*)\}/g
+  let m
+  while ((m = re.exec(css))) {
+    const init = m[2].match(/initial-value\s*:\s*([^;]+?)\s*(?:;|$)/)
+    decls.push(`${m[1]}:${init ? init[1] : 'initial'}`)
+  }
+  return decls.length ? `*,::before,::after,::backdrop{${decls.join(';')}}\n` : ''
 }
 
 /** Desenvuelve `@layer nombre { ... }` sacando el contenido al nivel raíz */
@@ -78,7 +91,8 @@ for (const file of cssFiles) {
   // 1) Desenvolver @layer (recursivo por si hay anidados) y quitar @property
   let prev
   do { prev = css; css = unwrapLayers(css) } while (css !== prev && css.includes('@layer'))
-  css = stripAtRuleBlocks(css, 'property')
+  // Los valores por defecto van ANTES de todo: las utilidades los sobrescriben.
+  css = propertyDefaults(css) + stripAtRuleBlocks(css, 'property')
 
   // 2) lightningcss: fallbacks de color-mix, nesting, prefijos y minificado
   const { code } = transform({
