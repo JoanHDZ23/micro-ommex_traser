@@ -7,16 +7,20 @@
  * quitarlos de la lista cuando ya se resolvieron.
  */
 import { useEffect, useState } from 'react'
-import { AlertTriangle, ChevronDown, ChevronUp, Copy, Download, Loader2, RefreshCw, Trash2 } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ChevronUp, Copy, Download, Loader2, PlusCircle, RefreshCw, Trash2 } from 'lucide-react'
 import { listNotFoundCodes, removeNotFoundCode, type NotFoundCode } from '../lib/api'
 import { buildStyledXlsx, downloadBlob } from '../lib/xlsx-styled'
+import { LabelToRowModal } from './LabelToRowModal'
 
-export function NotFoundCodesPanel({ companyId }: { companyId: string }) {
+export function NotFoundCodesPanel({ companyId, onAdded }: { companyId: string; onAdded?: (sheetId: string) => void }) {
   const [items, setItems] = useState<NotFoundCode[]>([])
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  // Código que se está agregando a la DATA (con o sin escanear la etiqueta).
+  const [adding, setAdding] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   const load = async () => {
     if (!companyId) return
@@ -68,7 +72,7 @@ export function NotFoundCodesPanel({ companyId }: { companyId: string }) {
 
       {open && (
         <div className="px-3.5 pb-3.5 space-y-2">
-          <p className="text-[11px] text-red-800/80">Se escanearon pero no están en la DATA. Revísalos o agrégalos a la tabla y quítalos de esta lista.</p>
+          <p className="text-[11px] text-red-800/80">Se escanearon pero no están en la DATA. Toca «Agregar» para pasarlo a la DATA principal: puedes escanear la etiqueta y sus datos se reparten por columnas.</p>
           <div className="flex items-center gap-1.5 flex-wrap">
             <button type="button" onClick={() => void copyAll()} className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-white text-[11px] font-medium text-red-800 flex items-center gap-1">
               <Copy className="w-3.5 h-3.5" /> {copied ? 'Copiados' : 'Copiar códigos'}
@@ -81,6 +85,7 @@ export function NotFoundCodesPanel({ companyId }: { companyId: string }) {
             </button>
           </div>
           {error && <p role="alert" className="text-[11px] text-red-700">{error}</p>}
+          {notice && <p role="status" className="text-[12px] font-medium text-emerald-800 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200">{notice}</p>}
           <ul className="max-h-60 overflow-y-auto divide-y divide-red-100 rounded-lg border border-red-100 bg-white">
             {items.map((i) => (
               <li key={i.code} className="flex items-center gap-2 px-3 py-2">
@@ -90,6 +95,10 @@ export function NotFoundCodesPanel({ companyId }: { companyId: string }) {
                     {i.count ?? 1} vez/veces · {new Date(i.lastAt).toLocaleString('es-CO')}{i.lastBy ? ` · ${i.lastBy}` : ''}
                   </p>
                 </div>
+                <button type="button" onClick={() => { setNotice(null); setAdding(i.code) }}
+                  className="flex-shrink-0 min-h-[36px] px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 text-[12px] font-semibold text-emerald-800 flex items-center gap-1">
+                  <PlusCircle className="w-4 h-4" aria-hidden="true" /> Agregar
+                </button>
                 <button type="button" onClick={() => void remove(i.code)} aria-label={`Quitar ${i.code} de la lista`}
                   className="w-8 h-8 rounded-full flex items-center justify-center text-red-600 hover:bg-red-50">
                   <Trash2 className="w-4 h-4" />
@@ -99,6 +108,18 @@ export function NotFoundCodesPanel({ companyId }: { companyId: string }) {
           </ul>
         </div>
       )}
+      <LabelToRowModal
+        open={!!adding}
+        companyId={companyId}
+        code={adding ?? ''}
+        onClose={() => setAdding(null)}
+        onSaved={({ sheetId, sheetName }) => {
+          const c = adding
+          setAdding(null)
+          if (c) { void remove(c); setNotice(`✓ ${c} agregado a «${sheetName}».`) }
+          onAdded?.(sheetId)
+        }}
+      />
     </section>
   )
 }
