@@ -6,7 +6,7 @@ import {
   Pencil, Save, Plus, Database, RefreshCw, FilePlus, PackagePlus, Filter,
   Star, LayoutGrid, List, Package, SlidersHorizontal, ScanLine, Lock, Camera, Search, MoreVertical,
 } from 'lucide-react'
-import { effectiveQtyMode, getPrimarySheetId, getSheetColumns, hasSheetColumns, parseExpectedQty, rowStatus, setPrimarySheet, setSheetColumns, type CountStatus, type QtyMode } from '../lib/db-settings'
+import { effectiveQtyMode, getPrimarySheetId, getSheetColumns, hasSheetColumns, hydrateDbSettings, parseExpectedQty, rowStatus, setPrimarySheet, setSheetColumns, type CountStatus, type QtyMode } from '../lib/db-settings'
 import { apiRequest, fileToBase64, syncSheetToGoogle, warmSheetCache, type CompanySheet, type Operation, type ParsedTable, type SheetData } from '../lib/api'
 import { getCompanyId, getOperatorName } from '../lib/context'
 import { useTracerFeatures } from '../lib/tracer-features'
@@ -1131,14 +1131,14 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
   const [appending, setAppending] = useState(false)
   // Columnas del documento que el usuario quitó (vacío = importar todas).
   const [excludedCols, setExcludedCols] = useState<Set<number>>(() => new Set())
-  const keptCols = useMemo(
-    () => (preview ? preview.headers.map((_, i) => i).filter((i) => !excludedCols.has(i)) : []),
-    [preview, excludedCols],
-  )
+  // Posición de las columnas (índices del documento); null = orden original.
+  const [colOrder, setColOrder] = useState<number[] | null>(null)
+  const order = useMemo(() => colOrder ?? (preview ? preview.headers.map((_, i) => i) : []), [colOrder, preview])
+  const keptCols = useMemo(() => order.filter((i) => !excludedCols.has(i)), [order, excludedCols])
   // Tabla tal como se va a guardar: solo las columnas elegidas.
   const picked = useMemo(() => (preview ? pickColumns(preview, keptCols) : null), [preview, keptCols])
   // Se envía al servidor solo si el usuario quitó alguna columna.
-  const columnsBody = excludedCols.size > 0 ? { columns: keptCols } : {}
+  const columnsBody = excludedCols.size > 0 || keptCols.some((c, i) => c !== i) ? { columns: keptCols } : {}
 
   // Listado de sheets existentes
   const [sheets, setSheets] = useState<CompanySheet[]>([])
@@ -1159,6 +1159,13 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
   const [primarySheetId, setPrimarySheetIdState] = useState<string | undefined>(
     () => getPrimarySheetId(companyId),
   )
+  // Al abrir, trae los ajustes de la empresa: en un dispositivo nuevo (o tras
+  // borrar datos) la DATA principal llega del servidor después del montaje.
+  useEffect(() => {
+    let alive = true
+    void hydrateDbSettings(companyId).then(() => { if (alive) setPrimarySheetIdState(getPrimarySheetId(companyId)) })
+    return () => { alive = false }
+  }, [companyId])
   // Recepción activa: las marcas y descargas usan su conteo.
   const scope = useActiveScope(companyId)
 
@@ -1519,7 +1526,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
 
   const resetUpload = () => {
     setFile(null); setPreview(null); setSheetName(''); setError(null)
-    setImportMode('new'); setAppendTargetId(''); setExcludedCols(new Set())
+    setImportMode('new'); setAppendTargetId(''); setExcludedCols(new Set()); setColOrder(null)
   }
 
   // Agrega las filas del documento a una tabla existente. Las columnas se
@@ -1589,7 +1596,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
   }
 
   const handleFile = async (f: File | null) => {
-    setError(null); setSuccess(null); setPreview(null); setExcludedCols(new Set())
+    setError(null); setSuccess(null); setPreview(null); setExcludedCols(new Set()); setColOrder(null)
     if (!f) { setFile(null); return }
     setFile(f)
     setSheetName(f.name.replace(/\.[^.]+$/, ''))
@@ -2361,7 +2368,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
             ) : null}
 
             {/* Códigos escaneados que no estaban en la DATA (se oculta si no hay) */}
-            <NotFoundCodesPanel companyId={companyId} />
+            <NotFoundCodesPanel companyId={companyId} onAdded={() => void loadSheets()} />
 
             {/* Revisión diaria: marcas sin tabla, de filas que ya no existen o sobrantes */}
             <MarksReviewPanel companyId={companyId} sheets={sheets} />
@@ -2437,7 +2444,8 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
             {preview && picked && preview.headers.length > 0 && (
               <section className="space-y-3">
                 {preview.headers.length > 1 && (
-                  <ImportColumnPicker headers={preview.headers} excluded={excludedCols} onChange={setExcludedCols} disabled={busy} />
+                  <ImportColumnPicker headers={preview.headers} order={order} excluded={excludedCols}
+                    onChange={(n) => { setColOrder(n.order); setExcludedCols(n.excluded) }} disabled={busy} />
                 )}
 
                 {/* Destino: tabla nueva o agregar a una existente */}
