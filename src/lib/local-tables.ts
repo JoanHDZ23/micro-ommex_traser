@@ -95,9 +95,27 @@ export async function parsePdfLocally(file: File): Promise<ParsedTable> {
 }
 
 /** Parsea un archivo CSV/XLSX en el navegador a { headers, rows }. */
+/**
+ * Texto de un CSV respetando tildes y eñes: UTF-8 (con o sin BOM) y, si no es
+ * UTF-8 válido, Windows-1252 (el «CSV» clásico de Excel en español).
+ */
+export function decodeCsv(bytes: Uint8Array): string {
+  let u = bytes
+  if (u[0] === 0xef && u[1] === 0xbb && u[2] === 0xbf) u = u.subarray(3)
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(u)
+  } catch {
+    return new TextDecoder('windows-1252').decode(u)
+  }
+}
+
 export async function parseFileLocally(file: File): Promise<ParsedTable> {
   const buffer = await file.arrayBuffer()
-  const wb = XLSX.read(buffer, { type: 'array' })
+  // SheetJS lee los bytes de un CSV como Latin-1 y rompe el UTF-8 («CÃ³digo»).
+  const isCsv = /\.(csv|txt)$/i.test(file.name) || /csv|text\/plain/i.test(file.type)
+  const wb = isCsv
+    ? XLSX.read(decodeCsv(new Uint8Array(buffer)), { type: 'string' })
+    : XLSX.read(buffer, { type: 'array' })
   const firstSheet = wb.SheetNames[0]
   if (!firstSheet) return { headers: [], rows: [] }
   const sheet = wb.Sheets[firstSheet]
