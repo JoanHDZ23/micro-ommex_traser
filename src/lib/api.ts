@@ -2,6 +2,7 @@ import { enqueue } from './sync-queue'
 import { ensureSession, getToken, renewSession, touchActivity } from './auth'
 import { cacheSheetData, getLocalTable, getSnapshotInfo, lookupOfflineSheet, searchOfflineSheet } from './local-tables'
 import { failoverFetch } from './backend-failover'
+import { MODULE_DENIED_MESSAGE, READ_ONLY_MESSAGE, getAccessLevel, markAccessDenied, setAccessLevel, shouldBlockWrite } from './access-level'
 
 const BASE_URL = import.meta.env.VITE_API_URL || '/api'
 
@@ -129,6 +130,12 @@ export async function apiRequest<T>(endpoint: string, options: ApiOptions = {}):
   touchActivity()
 
   const isAuthEndpoint = AUTH_ENDPOINT.test(endpoint)
+
+  // Acceso de solo lectura: se bloquea ANTES de encolar o enviar. La cola sin
+  // conexión descarta lo que el servidor rechaza con 4xx y se perdería el trabajo.
+  if (!isAuthEndpoint && !fromQueue && shouldBlockWrite(getAccessLevel(), method)) {
+    throw Object.assign(new Error(READ_ONLY_MESSAGE), { status: 403, code: 'READ_ONLY' })
+  }
 
   // Asegura un token válido antes de llamar a rutas protegidas.
   let token = getToken()
@@ -278,8 +285,14 @@ export async function apiRequest<T>(endpoint: string, options: ApiOptions = {}):
       if (cached !== undefined) return cached as T
     }
     const msg = (data as { message?: string } | null)?.message
+    const errCode = (data as { code?: string } | null)?.code
+    // El administrador cambió los permisos con la sesión abierta.
+    if (response.status === 403 && !isAuthEndpoint) {
+      if (errCode === 'MODULE_DENIED') { markAccessDenied(); throw Object.assign(new Error(MODULE_DENIED_MESSAGE), { status: 403, code: errCode }) }
+      if (errCode === 'READ_ONLY') { setAccessLevel('view'); throw Object.assign(new Error(READ_ONLY_MESSAGE), { status: 403, code: errCode }) }
+    }
     // `status`: permite distinguir fallos pasajeros (503, 429…) de rechazos reales.
-    throw Object.assign(new Error(msg || `Error ${response.status}${response.statusText ? ` · ${response.statusText}` : ''}`), { status: response.status })
+    throw Object.assign(new Error(msg || `Error ${response.status}${response.statusText ? ` · ${response.statusText}` : ''}`), { status: response.status, code: errCode })
   }
 
   // Guarda la respuesta exitosa de GET para lectura offline posterior.

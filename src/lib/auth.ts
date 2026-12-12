@@ -18,6 +18,7 @@ import { getCompanyId, getOperatorName, getUserRole } from './context'
 import { failoverFetch } from './backend-failover'
 import { requestHostToken } from './host-bridge'
 import { ownerKey, shouldDiscardToken } from './session-owner'
+import { clearAccessDenied, isAccessDenied, markAccessDenied, parseAccessLevel, setAccessLevel } from './access-level'
 
 const BASE_URL = import.meta.env.VITE_API_URL || '/api'
 
@@ -82,6 +83,8 @@ function readStoredToken(): string | null {
 function storeToken(token: string | null): void {
   _token = token
   _owner = token ? ownerKey(currentPortalIdentity()) : null
+  // El nivel de acceso pertenece a la sesión: sin token no hay nivel conocido.
+  if (!token) setAccessLevel(null)
   try {
     if (token) {
       sessionStorage.setItem(SS_TOKEN, token)
@@ -130,7 +133,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
  * Devuelve null si no hay token del portal o el canje no funciona; entonces se
  * usa el flujo antiguo (fallback, para no cortar el acceso durante la migración).
  */
-async function exchangeHostToken(companyId: string): Promise<string | null | 'network'> {
+async function exchangeHostToken(companyId: string): Promise<string | null | 'network' | 'denied'> {
   const hostToken = await requestHostToken()
   if (!hostToken) return null
   let reachedServer = false
@@ -143,8 +146,16 @@ async function exchangeHostToken(companyId: string): Promise<string | null | 'ne
       })
       reachedServer = true
       if (res.ok) {
-        const data = (await res.json()) as { token?: string }
+        const data = (await res.json()) as { token?: string; accessLevel?: unknown }
+        // Nivel de acceso: ausente en servidores anteriores (se trata como edición).
+        setAccessLevel(parseAccessLevel(data.accessLevel))
         return data.token ?? null
+      }
+      // El administrador quitó Trazabilidad a este usuario: NO se vuelve al
+      // inicio de sesión antiguo (no pide credenciales y saltaría el bloqueo).
+      if (res.status === 403) {
+        const body = (await res.json().catch(() => null)) as { code?: string } | null
+        if (body?.code === 'MODULE_DENIED') return 'denied'
       }
       if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) return null
     } catch {
@@ -203,8 +214,11 @@ export async function ensureSession(): Promise<string | null> {
     // Sin conexión no se intenta: la app muestra de inmediato lo guardado
     // (antes podía esperar 11–14 s antes de servir la caché offline).
     if (isOffline()) return null
+    // Acceso denegado: no se reintenta hasta que la persona pulse "Reintentar".
+    if (isAccessDenied()) return null
     const exchanged = await exchangeHostToken(companyId)
     if (exchanged === 'network') return null
+    if (exchanged === 'denied') { markAccessDenied(); return null }
     const token = exchanged ?? (await requestSessionToken(companyId))
     if (!token) return null
     storeToken(token)
@@ -218,6 +232,12 @@ export async function ensureSession(): Promise<string | null> {
     // Liberar el dedupe SOLO al resolver (éxito o fallo), no en medio del flujo.
     _creating = null
   }
+}
+
+/** Reintenta el acceso tras haber sido denegado (el administrador pudo habilitarlo). */
+export async function retryAfterDenied(): Promise<string | null> {
+  clearAccessDenied()
+  return renewSession()
 }
 
 /** Fuerza re-crear la sesión (p. ej. tras un 401 por token inválido/expirado). */

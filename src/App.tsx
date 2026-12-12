@@ -1,5 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { Suspense, lazy, useEffect } from 'react'
+import { Suspense, lazy, useEffect, useSyncExternalStore } from 'react'
+import { AccessDeniedScreen } from './components/AccessDeniedScreen'
+import { ACCESS_CHANGED_EVENT, ACCESS_DENIED_EVENT, isAccessDenied } from './lib/access-level'
 import { Layout } from './components/Layout'
 import { HomePage } from './pages/HomePage'
 import { LoadingState } from './components/ui'
@@ -57,7 +59,16 @@ function prefetchCommonRoutes(): void {
   })
 }
 
+function subscribeAccessDenied(cb: () => void) {
+  window.addEventListener(ACCESS_DENIED_EVENT, cb)
+  window.addEventListener(ACCESS_CHANGED_EVENT, cb)
+  return () => { window.removeEventListener(ACCESS_DENIED_EVENT, cb); window.removeEventListener(ACCESS_CHANGED_EVENT, cb) }
+}
+
 export default function App() {
+  // El administrador quitó Trazabilidad a este usuario: pantalla de bloqueo.
+  const accessDenied = useSyncExternalStore(subscribeAccessDenied, isAccessDenied, () => false)
+
   // El cierre de sesión se eliminó: la sesión no expira ni se avisa. El token se
   // renueva de forma transparente si el backend lo invalida.
 
@@ -130,6 +141,8 @@ export default function App() {
     void apiRequest('/whatsapp-web/start', { method: 'POST', body: { companyId, userId, resumeOnly: true } })
       .catch(() => { /* módulo deshabilitado o sin red: se ignora */ })
   }, [])
+
+  if (accessDenied && !isShareRoute) return <AccessDeniedScreen />
 
   if (missingIdentity) {
     return (

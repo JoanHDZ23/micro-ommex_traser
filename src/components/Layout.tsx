@@ -8,6 +8,7 @@ import { getSinkMode, installScanSink, sinkEnabled, subscribeSinkMode } from '..
 import { onScanDelivered } from '../lib/hardware-scanner'
 import { noteKeyForTrigger, noteScanArrived } from '../lib/trigger-keys'
 import { OfflineBanner } from './OfflineBanner'
+import { ReadOnlyBanner } from './ReadOnlyBanner'
 import { UpdateBanner } from './UpdateBanner'
 import { ScanLookupModal } from './ScanLookupModal'
 import { WhatsAppLinkGate } from './WhatsAppLinkGate'
@@ -52,6 +53,7 @@ export function Layout() {
     <div className="app-shell flex flex-col">
       <UpdateBanner />
       <OfflineBanner />
+      <ReadOnlyBanner />
       <main className="app-main flex-1 min-h-0 overflow-y-auto">
         <Outlet />
       </main>
