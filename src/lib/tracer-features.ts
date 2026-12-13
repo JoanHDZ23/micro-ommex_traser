@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiRequest } from './api'
-import { getCompanyId } from './context'
+import { getCompanyId, getOperatorName } from './context'
 import { setScannerAllowed } from './scanner-gate'
 
 export type TracerFeatures = {
@@ -32,6 +32,8 @@ export type TracerFeatures = {
 
 let cached: TracerFeatures | null = null
 let cacheCompanyId = ''
+/** Los valores son por usuario (según su cargo): la caché se separa por empresa Y usuario. */
+const cacheKey = (companyId: string) => `${companyId}|${getOperatorName()}`
 const subscribers = new Set<() => void>()
 
 // Canal de comunicación entre pestañas para refrescar features al instante (Req 5.8).
@@ -58,7 +60,7 @@ export function invalidateTracerFeaturesCache() {
 export function useTracerFeatures(): TracerFeatures {
   const companyId = getCompanyId()
   const [features, setFeatures] = useState<TracerFeatures>(() => {
-    if (cached && cacheCompanyId === companyId) return cached
+    if (cached && cacheCompanyId === cacheKey(companyId)) return cached
     return {
       sheetsEnabled: false, activityLog: false, sendEmail: false, emailTo: '',
       whatsappTrazabilidad: false, whatsappUnified: false, whatsappAudio: false, whatsappCatalog: false,
@@ -104,7 +106,7 @@ export function useTracerFeatures(): TracerFeatures {
       })
       return () => { cancelled = true; subscribers.delete(onInvalidate) }
     }
-    if (cached && cacheCompanyId === companyId) {
+    if (cached && cacheCompanyId === cacheKey(companyId)) {
       setFeatures(cached)
     } else {
       void load()
@@ -121,10 +123,10 @@ export function useTracerFeatures(): TracerFeatures {
  */
 const inflight = new Map<string, Promise<TracerFeatures>>()
 function fetchFeatures(companyId: string): Promise<TracerFeatures> {
-  const running = inflight.get(companyId)
+  const running = inflight.get(cacheKey(companyId))
   if (running) return running
-  const p = loadFeatures(companyId).finally(() => inflight.delete(companyId))
-  inflight.set(companyId, p)
+  const p = loadFeatures(companyId).finally(() => inflight.delete(cacheKey(companyId)))
+  inflight.set(cacheKey(companyId), p)
   return p
 }
 
@@ -193,7 +195,7 @@ async function loadFeatures(companyId: string): Promise<TracerFeatures> {
           loading: false,
         }
         cached = next
-        cacheCompanyId = companyId
+        cacheCompanyId = cacheKey(companyId)
         setScannerAllowed(next.scannerEnabled)
         return next
 }
