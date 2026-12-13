@@ -5,7 +5,8 @@ import './index.css'
 import { getCompanyId } from './lib/context'
 import { startLocationWatch } from './lib/photo-stamp'
 import { initAuth } from './lib/auth'
-import { listenForHostToken } from './lib/host-bridge'
+import { isAllowedHostOrigin, listenForHostToken } from './lib/host-bridge'
+import { listenForBrand } from './lib/brand'
 
 /** Mantiene una variable CSS con la altura REAL visible del dispositivo. */
 function installAppHeightVar(): void {
@@ -79,6 +80,8 @@ installAppHeightVar()
 
 // Escucha desde ya el token que entrega el portal (Klock) por postMessage.
 listenForHostToken()
+// Hereda el color de la empresa que envía Klock (brand:update); sin mensaje se queda el azul.
+listenForBrand((o) => isAllowedHostOrigin(o), { brand: '--color-primary', brandHover: '--color-primary-dark', brandText: '--color-primary-light', brandSoft: '--color-primary-bg', brandOn: '--color-on-primary' })
 
 // Valida la identidad y obtiene el token de sesión. Arranca el heartbeat que
 // mantiene vivo el backend mientras la app esté abierta. La sesión no expira.
