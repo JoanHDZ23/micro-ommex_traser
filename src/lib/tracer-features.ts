@@ -12,6 +12,8 @@ export type TracerFeatures = {
   dataImport: boolean
   /** Descargar documentos y reportes (Excel, no encontrados…) y enviarlos por WhatsApp (hija de sheetsEnabled). */
   dataExport: boolean
+  /** Enviar documentos (Excel) por WhatsApp (hija de sheetsEnabled; requiere también dataExport). */
+  dataWhatsapp: boolean
   scannerEnabled: boolean
   activityLog: boolean
   sendEmail: boolean
@@ -69,7 +71,7 @@ export function useTracerFeatures(): TracerFeatures {
   const [features, setFeatures] = useState<TracerFeatures>(() => {
     if (cached && cacheCompanyId === cacheKey(companyId)) return cached
     return {
-      sheetsEnabled: false, dataImport: false, dataExport: false, activityLog: false, sendEmail: false, emailTo: '',
+      sheetsEnabled: false, dataImport: false, dataExport: false, dataWhatsapp: false, activityLog: false, sendEmail: false, emailTo: '',
       whatsappTrazabilidad: false, whatsappUnified: false, whatsappAudio: false, whatsappCatalog: false,
       whatsappDocument: false, markerEditor: false, registrarActividad: false,
       locationsEnabled: false,
@@ -102,7 +104,7 @@ export function useTracerFeatures(): TracerFeatures {
 
     if (!companyId) {
       setFeatures({
-        sheetsEnabled: false, dataImport: false, dataExport: false, activityLog: false, sendEmail: false, emailTo: '',
+        sheetsEnabled: false, dataImport: false, dataExport: false, dataWhatsapp: false, activityLog: false, sendEmail: false, emailTo: '',
         whatsappTrazabilidad: false, whatsappUnified: false, whatsappAudio: false, whatsappCatalog: false,
         whatsappDocument: false, markerEditor: false, registrarActividad: false,
         locationsEnabled: false,
@@ -166,7 +168,7 @@ async function loadFeatures(companyId: string): Promise<TracerFeatures> {
         const [feat, email] = await Promise.all([
           apiRequest<{
             sheetsEnabled: boolean; activityLog: boolean; sendEmail: boolean
-            dataImport?: boolean; dataExport?: boolean
+            dataImport?: boolean; dataExport?: boolean; dataWhatsapp?: boolean
             scannerEnabled?: boolean
             whatsappTrazabilidad?: boolean
             whatsappUnified?: boolean; whatsappAudio?: boolean; whatsappCatalog?: boolean

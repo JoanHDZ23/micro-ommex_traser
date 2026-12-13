@@ -4,12 +4,12 @@ import { test } from 'node:test'
 const mod = await import('./data-flags.ts')
 
 test('dataImport/dataExport heredan sheetsEnabled si el servidor no las envía', () => {
-  assert.deepEqual(mod.inheritDataFlags({ sheetsEnabled: true }), { dataImport: true, dataExport: true })
-  assert.deepEqual(mod.inheritDataFlags({ sheetsEnabled: false }), { dataImport: false, dataExport: false })
-  assert.deepEqual(mod.inheritDataFlags({}), { dataImport: false, dataExport: false })
+  assert.deepEqual(mod.inheritDataFlags({ sheetsEnabled: true }), { dataImport: true, dataExport: true, dataWhatsapp: true })
+  assert.deepEqual(mod.inheritDataFlags({ sheetsEnabled: false }), { dataImport: false, dataExport: false, dataWhatsapp: false })
+  assert.deepEqual(mod.inheritDataFlags({}), { dataImport: false, dataExport: false, dataWhatsapp: false })
 })
 
 test('valores explícitos mandan, pero nunca sin la principal', () => {
-  assert.deepEqual(mod.inheritDataFlags({ sheetsEnabled: true, dataImport: false, dataExport: true }), { dataImport: false, dataExport: true })
-  assert.deepEqual(mod.inheritDataFlags({ sheetsEnabled: false, dataImport: true, dataExport: true }), { dataImport: false, dataExport: false })
+  assert.deepEqual(mod.inheritDataFlags({ sheetsEnabled: true, dataImport: false, dataExport: true }), { dataImport: false, dataExport: true, dataWhatsapp: true })
+  assert.deepEqual(mod.inheritDataFlags({ sheetsEnabled: false, dataImport: true, dataExport: true }), { dataImport: false, dataExport: false, dataWhatsapp: false })
 })

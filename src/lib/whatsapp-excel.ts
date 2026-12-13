@@ -78,7 +78,7 @@ export function defaultCaption(sheetName: string, modeLabel: string, rowCount: n
 }
 
 export type SendErrorKind =
-  | 'disconnected' | 'too-large' | 'unsupported' | 'forbidden' | 'rate-limit' | 'not-deployed' | 'network' | 'unconfirmed' | 'other'
+  | 'no-destination' | 'send-failed' | 'unavailable' | 'disconnected' | 'too-large' | 'unsupported' | 'forbidden' | 'rate-limit' | 'not-deployed' | 'network' | 'unconfirmed' | 'other'
 
 export interface SendErrorView {
   kind: SendErrorKind
@@ -89,7 +89,7 @@ export interface SendErrorView {
   ambiguous: boolean
 }
 
-type Failure = { status?: number; httpStatus?: number; code?: string; message?: string; result?: { code?: string; message?: string } | null; name?: string }
+type Failure = { status?: number; httpStatus?: number; code?: string; message?: string; details?: { retryAfterSeconds?: number } | null; result?: { code?: string; message?: string; details?: { retryAfterSeconds?: number } | null } | null; name?: string }
 
 /** Mensaje claro (sin errores técnicos) para cada fallo del envío de un archivo por WhatsApp. */
 export function describeSendError(err: unknown): SendErrorView {
@@ -109,11 +109,25 @@ export function describeSendError(err: unknown): SendErrorView {
   if (status === 415 || code === 'UNSUPPORTED_FILE') {
     return { kind: 'unsupported', message: 'WhatsApp solo admite archivos Excel, CSV o PDF. Vuelve a generar el archivo.', retry: false, ambiguous: false }
   }
+  if (code === 'DESTINATION_NOT_ALLOWED') {
+    return { kind: 'no-destination', message: 'Ese destino no está permitido. Elige uno de los destinos guardados de la empresa.', retry: false, ambiguous: false }
+  }
+  if (code === 'NO_DESTINATION') {
+    return { kind: 'no-destination', message: 'La empresa no tiene un destino de WhatsApp configurado. Pide al administrador que lo configure.', retry: false, ambiguous: false }
+  }
+  if (status === 502 || code === 'WHATSAPP_SEND_FAILED') {
+    return { kind: 'send-failed', message: 'WhatsApp no pudo entregar el archivo. Revisa que tu WhatsApp siga conectado e inténtalo de nuevo.', retry: true, ambiguous: false }
+  }
+  if (status === 503 || code === 'SETTINGS_UNAVAILABLE') {
+    return { kind: 'unavailable', message: 'El servidor no pudo comprobar los permisos de la empresa. Inténtalo de nuevo en unos minutos.', retry: true, ambiguous: false }
+  }
   if (status === 403 || code === 'FEATURE_DISABLED') {
     return { kind: 'forbidden', message: 'Tu cargo o tu empresa no tienen permitido enviar documentos por WhatsApp. Pídelo al administrador.', retry: false, ambiguous: false }
   }
   if (status === 429 || code === 'RATE_LIMITED') {
-    return { kind: 'rate-limit', message: 'Llegaste al límite de 10 envíos de archivos por hora. Inténtalo más tarde.', retry: false, ambiguous: false }
+    const secs = e.details?.retryAfterSeconds ?? e.result?.details?.retryAfterSeconds
+    const when = typeof secs === 'number' && secs > 0 ? ` Podrás volver a enviar en unos ${Math.max(1, Math.ceil(secs / 60))} min.` : ' Inténtalo más tarde.'
+    return { kind: 'rate-limit', message: `Llegaste al límite de 10 envíos de archivos por hora.${when}`, retry: false, ambiguous: false }
   }
   if (status === 409 || code === 'WHATSAPP_DISCONNECTED' || /desconect|no est[aá] vinculad|no conectad/i.test(msg)) {
     return { kind: 'disconnected', message: 'Tu WhatsApp está desconectado. Vincúlalo en Configuración y vuelve a enviar.', retry: true, ambiguous: false }

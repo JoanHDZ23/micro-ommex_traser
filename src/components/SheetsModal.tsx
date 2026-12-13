@@ -1118,10 +1118,10 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
   // usamos 'demo' para que las tablas locales tengan dónde agruparse.
   const companyId = getCompanyId() || 'demo'
   // Permisos de la base de datos (DATA): subir documentos y descargar/enviar son cosas distintas.
-  const { dataImport, dataExport, whatsappDocument } = useTracerFeatures()
+  const { dataImport, dataExport, dataWhatsapp } = useTracerFeatures()
   // "Enviar por WhatsApp" necesita ambos permisos y que el servidor tenga la ruta nueva.
-  const waFileSupport = useWhatsAppFileSupport(dataExport && whatsappDocument)
-  const canSendWa = dataExport && whatsappDocument && waFileSupport !== false
+  const waFileSupport = useWhatsAppFileSupport(dataExport && dataWhatsapp)
+  const canSendWa = dataExport && dataWhatsapp && waFileSupport !== false
   const [waExport, setWaExport] = useState<{ prep: ExportPrep; sheetName: string; modeLabel: string } | null>(null)
 
   const [file, setFile] = useState<File | null>(null)
@@ -3107,7 +3107,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
         </div>
       )}
 
-      {/* Enviar el Excel por WhatsApp (solo con descarga y documentos por WhatsApp permitidos) */}
+      {/* Enviar el Excel por WhatsApp (solo con descarga y envío de documentos por WhatsApp permitidos) */}
       {waExport && canSendWa && (
         <SendExcelWhatsAppModal prep={waExport.prep} sheetName={waExport.sheetName} modeLabel={waExport.modeLabel} onClose={() => setWaExport(null)} />
       )}

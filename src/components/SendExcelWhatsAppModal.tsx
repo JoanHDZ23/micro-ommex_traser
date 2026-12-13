@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, CheckCircle2, Loader2, MessageCircle, RefreshCw, ShieldAlert } from 'lucide-react'
 import { Button, Input, Modal, TextArea } from './ui'
 import { buildStyledXlsx } from '../lib/xlsx-styled'
+import { isAdmin } from '../lib/context'
 import { normalizePhone, formatPhone, isGroupJid } from '../lib/wa-contacts'
 import {
   MAX_CAPTION, MAX_FILE_BYTES, blobToBase64, defaultCaption, describeSendError, formatBytes, resolveDestination, sanitizeFileName,
@@ -25,6 +26,8 @@ type Phase = 'form' | 'confirm' | 'sending' | 'sent' | 'error'
  * se reutiliza al reintentar y, si no se sabe si llegó, se pide revisar el chat primero.
  */
 export function SendExcelWhatsAppModal({ prep, sheetName, modeLabel, onClose }: Props) {
+  // Solo el administrador puede escribir un número o grupo; los demás eligen entre los destinos de la empresa.
+  const canType = isAdmin()
   const [phase, setPhase] = useState<Phase>('form')
   const [dests, setDests] = useState<WaDestination[] | null>(null)
   const [destError, setDestError] = useState(false)
@@ -132,7 +135,7 @@ export function SendExcelWhatsAppModal({ prep, sheetName, modeLabel, onClose }: 
             {dests === null && <p role="status" className="text-sm text-[var(--color-text-2)] flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Cargando destinos…</p>}
             {destError && (
               <p role="status" className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
-                No se pudieron cargar los destinos de la empresa. Puedes escribir un número o <button type="button" className="underline font-semibold min-h-[32px]" onClick={() => setDestTick((t) => t + 1)}>reintentar</button>.
+                No se pudieron cargar los destinos de la empresa. Puedes <button type="button" className="underline font-semibold min-h-[32px]" onClick={() => setDestTick((t) => t + 1)}>reintentar</button>.
               </p>
             )}
             {dests?.map((d) => (
@@ -146,10 +149,10 @@ export function SendExcelWhatsAppModal({ prep, sheetName, modeLabel, onClose }: 
               </label>
             ))}
             {dests && dests.length === 0 && !destError && (
-              <p className="text-xs text-[var(--color-text-2)]">La empresa no tiene un destino guardado: se usará el chat configurado en el servidor, o escribe un número.</p>
+              <p className="text-xs text-[var(--color-text-2)]">La empresa no tiene un destino guardado: se usará el chat configurado en el servidor.{canType ? ' También puedes escribir un número.' : ''}</p>
             )}
-            <Input label="O escribe un número (opcional)" type="tel" inputMode="tel" autoComplete="off" placeholder="300 123 4567" value={typed}
-              onChange={(e) => setTyped(e.target.value)} style={{ fontSize: 16 }} />
+            {canType && <Input label="O escribe un número (opcional)" type="tel" inputMode="tel" autoComplete="off" placeholder="300 123 4567" value={typed}
+              onChange={(e) => setTyped(e.target.value)} style={{ fontSize: 16 }} />}
           </fieldset>
 
           <Input label="Nombre del archivo" value={fileName} onChange={(e) => setFileName(e.target.value)} style={{ fontSize: 16 }} />

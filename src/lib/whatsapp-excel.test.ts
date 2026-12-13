@@ -65,6 +65,14 @@ test('errores del envío: cada caso con su mensaje y si se puede reintentar', ()
   assert.equal(o.kind, 'other'); assert.doesNotMatch(o.message, /TypeError|500/)
 })
 
+test('errores nuevos del servidor: destino no permitido, 502, 503 y espera del límite', () => {
+  assert.equal(describeSendError({ status: 403, code: 'DESTINATION_NOT_ALLOWED' }).kind, 'no-destination')
+  assert.equal(describeSendError({ status: 400, code: 'NO_DESTINATION' }).retry, false)
+  assert.equal(describeSendError({ status: 502, code: 'WHATSAPP_SEND_FAILED' }).retry, true)
+  assert.equal(describeSendError({ status: 503, code: 'SETTINGS_UNAVAILABLE' }).kind, 'unavailable')
+  assert.match(describeSendError({ status: 429, code: 'RATE_LIMITED', details: { retryAfterSeconds: 1500 } }).message, /25 min/)
+})
+
 test('destino: número escrito manda sobre el guardado; inválido da error', () => {
   const norm = (s: string) => s.replace(/\D/g, '').length >= 8 ? '57' + s.replace(/\D/g, '') : ''
   assert.deepEqual(resolveDestination('', '', norm), {})
