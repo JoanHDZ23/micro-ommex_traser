@@ -290,6 +290,10 @@ export async function apiRequest<T>(endpoint: string, options: ApiOptions = {}):
     if (response.status === 403 && !isAuthEndpoint) {
       if (errCode === 'MODULE_DENIED') { markAccessDenied(); throw Object.assign(new Error(MODULE_DENIED_MESSAGE), { status: 403, code: errCode }) }
       if (errCode === 'READ_ONLY') { setAccessLevel('view'); throw Object.assign(new Error(READ_ONLY_MESSAGE), { status: 403, code: errCode }) }
+      // Función apagada por el administrador (p. ej. subir documentos): mensaje claro.
+      if (errCode === 'FEATURE_DISABLED') {
+        throw Object.assign(new Error('Tu cargo o tu empresa no tienen activada esta función. Pídele al administrador que la active.'), { status: 403, code: errCode, details: (data as { details?: unknown } | null)?.details })
+      }
     }
     // `status`: permite distinguir fallos pasajeros (503, 429…) de rechazos reales.
     throw Object.assign(new Error(msg || `Error ${response.status}${response.statusText ? ` · ${response.statusText}` : ''}`), { status: response.status, code: errCode })
