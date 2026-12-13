@@ -12,7 +12,7 @@ import { listNotFoundCodes, removeNotFoundCode, type NotFoundCode } from '../lib
 import { buildStyledXlsx, downloadBlob } from '../lib/xlsx-styled'
 import { LabelToRowModal } from './LabelToRowModal'
 
-export function NotFoundCodesPanel({ companyId, onAdded }: { companyId: string; onAdded?: (sheetId: string) => void }) {
+export function NotFoundCodesPanel({ companyId, onAdded, canDownload = true, canAdd = true }: { companyId: string; onAdded?: (sheetId: string) => void; canDownload?: boolean; canAdd?: boolean }) {
   const [items, setItems] = useState<NotFoundCode[]>([])
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
@@ -72,14 +72,14 @@ export function NotFoundCodesPanel({ companyId, onAdded }: { companyId: string; 
 
       {open && (
         <div className="px-3.5 pb-3.5 space-y-2">
-          <p className="text-[11px] text-red-800/80">Se escanearon pero no están en la DATA. Toca «Agregar» para pasarlo a la DATA principal: puedes escanear la etiqueta y sus datos se reparten por columnas.</p>
+          <p className="text-[11px] text-red-800/80">Se escanearon pero no están en la DATA.{canAdd ? ' Toca «Agregar» para pasarlo a la DATA principal: puedes escanear la etiqueta y sus datos se reparten por columnas.' : ''}</p>
           <div className="flex items-center gap-1.5 flex-wrap">
             <button type="button" onClick={() => void copyAll()} className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-white text-[11px] font-medium text-red-800 flex items-center gap-1">
               <Copy className="w-3.5 h-3.5" /> {copied ? 'Copiados' : 'Copiar códigos'}
             </button>
-            <button type="button" onClick={exportXlsx} className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-white text-[11px] font-medium text-red-800 flex items-center gap-1">
+            {canDownload && <button type="button" onClick={exportXlsx} className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-white text-[11px] font-medium text-red-800 flex items-center gap-1">
               <Download className="w-3.5 h-3.5" /> Descargar Excel
-            </button>
+            </button>}
             <button type="button" onClick={() => void load()} className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-white text-[11px] font-medium text-red-800 flex items-center gap-1">
               <RefreshCw className="w-3.5 h-3.5" /> Actualizar
             </button>
@@ -95,10 +95,10 @@ export function NotFoundCodesPanel({ companyId, onAdded }: { companyId: string; 
                     {i.count ?? 1} vez/veces · {new Date(i.lastAt).toLocaleString('es-CO')}{i.lastBy ? ` · ${i.lastBy}` : ''}
                   </p>
                 </div>
-                <button type="button" onClick={() => { setNotice(null); setAdding(i.code) }}
+                {canAdd && <button type="button" onClick={() => { setNotice(null); setAdding(i.code) }}
                   className="flex-shrink-0 min-h-[36px] px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 text-[12px] font-semibold text-emerald-800 flex items-center gap-1">
                   <PlusCircle className="w-4 h-4" aria-hidden="true" /> Agregar
-                </button>
+                </button>}
                 <button type="button" onClick={() => void remove(i.code)} aria-label={`Quitar ${i.code} de la lista`}
                   className="w-8 h-8 rounded-full flex items-center justify-center text-red-600 hover:bg-red-50">
                   <Trash2 className="w-4 h-4" />

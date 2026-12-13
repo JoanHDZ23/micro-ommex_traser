@@ -15,7 +15,7 @@ import {
   Button, Card, ErrorState, Input, LoadingState, SectionHeader,
   SettingsGroup, SettingsToggleRow, SettingsNavRow, SettingsCustomRow,
 } from '../components/ui'
-import { invalidateTracerFeaturesCache } from '../lib/tracer-features'
+import { invalidateTracerFeaturesCache, inheritDataFlags } from '../lib/tracer-features'
 import { getLocations, saveLocations, type CompanyLocation } from '../lib/api'
 
 const SETTINGS_GUIDE: GuideStep[] = [
@@ -63,6 +63,9 @@ export function SettingsPage() {
 
   // Feature: Documentos a Sheets
   const [sheetsEnabled, setSheetsEnabled] = useState(false)
+  // Subir y descargar documentos (hijas de sheetsEnabled; heredan su valor si el servidor no las envía).
+  const [dataImport, setDataImport] = useState(false)
+  const [dataExport, setDataExport] = useState(false)
   const [savingSheets, setSavingSheets] = useState(false)
   const [feedbackSheets, setFeedbackSheets] = useState<string | null>(null)
 
@@ -92,6 +95,8 @@ export function SettingsPage() {
   const [allowed, setAllowed] = useState<AllowedMap>({})
   // El panel root manda: una opción solo se ve si el root la permitió explícitamente.
   const can = (k: string) => allowed[k] === true
+  // dataImport/dataExport cuelgan de sheetsEnabled: si el servidor no las lista, se hereda el permiso de la principal.
+  const canData = (k: 'dataImport' | 'dataExport') => (allowed[k] ?? allowed.sheetsEnabled) === true
   const canAny = (...ks: string[]) => ks.some((k) => can(k)) // true si al menos una está permitida
 
   // Tipos de operación personalizados
@@ -196,7 +201,7 @@ export function SettingsPage() {
         const [cleanupData, featuresData, emailData] = await Promise.all([
           apiRequest<{ cleanupEnabled: boolean; cleanupDays: number; cleanupLastRun?: CleanupRun | null }>(`/settings/cleanup?companyId=${encodeURIComponent(companyId)}`),
           apiRequest<{
-            sheetsEnabled: boolean; activityLog: boolean; registrarActividad?: boolean; sendEmail: boolean
+            sheetsEnabled: boolean; dataImport?: boolean; dataExport?: boolean; activityLog: boolean; registrarActividad?: boolean; sendEmail: boolean
             whatsappUnified?: boolean; whatsappAudio?: boolean; whatsappCatalog?: boolean; whatsappDocument?: boolean; markerEditor?: boolean
             addProduct?: boolean; selectImage?: boolean; pasteImage?: boolean
             scannerEnabled?: boolean
@@ -209,6 +214,9 @@ export function SettingsPage() {
         setCleanupLastRun(cleanupData.cleanupLastRun ?? null)
         setAllowed(featuresData.allowed ?? {})
         setSheetsEnabled(featuresData.sheetsEnabled ?? false)
+        const dataFlags = inheritDataFlags(featuresData)
+        setDataImport(dataFlags.dataImport)
+        setDataExport(dataFlags.dataExport)
         setActivityLog(featuresData.activityLog ?? false)
         setRegistrarActividad(featuresData.registrarActividad ?? false)
         setSendEmail(featuresData.sendEmail ?? false)
@@ -290,6 +298,22 @@ export function SettingsPage() {
       setFeedbackSheets(`✓ Documentos a Sheets ${next ? 'habilitado' : 'deshabilitado'} para esta empresa`)
     } catch (err) {
       setSheetsEnabled(!next) // revertir en caso de error
+      setFeedbackSheets(err instanceof Error ? err.message : 'Error al guardar')
+    } finally { setSavingSheets(false) }
+  }
+
+  const handleToggleData = async (key: 'dataImport' | 'dataExport', next: boolean) => {
+    if (!companyId) { setFeedbackSheets('No se encontró el ID de empresa.'); return }
+    const set = key === 'dataImport' ? setDataImport : setDataExport
+    set(next)
+    setSavingSheets(true); setFeedbackSheets(null)
+    try {
+      await apiRequest('/settings/features', { method: 'PUT', body: { companyId, [key]: next } })
+      invalidateTracerFeaturesCache()
+      const what = key === 'dataImport' ? 'Subir documentos' : 'Descargar documentos y reportes'
+      setFeedbackSheets(`✓ ${what} ${next ? 'habilitado' : 'deshabilitado'} para esta empresa`)
+    } catch (err) {
+      set(!next) // revertir en caso de error
       setFeedbackSheets(err instanceof Error ? err.message : 'Error al guardar')
     } finally { setSavingSheets(false) }
   }
@@ -579,6 +603,28 @@ export function SettingsPage() {
               disabled={savingSheets}
               onToggle={() => { if (!savingSheets) void handleToggleSheets(!sheetsEnabled) }}
             />
+            {sheetsEnabled && canData('dataImport') && (
+              <SettingsToggleRow
+                icon={FileSpreadsheet}
+                iconColor="#059669"
+                label="Subir documentos a la base de datos"
+                sublabel="Importar CSV, Excel o PDF"
+                checked={dataImport}
+                disabled={savingSheets}
+                onToggle={() => { if (!savingSheets) void handleToggleData('dataImport', !dataImport) }}
+              />
+            )}
+            {sheetsEnabled && canData('dataExport') && (
+              <SettingsToggleRow
+                icon={FileSpreadsheet}
+                iconColor="#059669"
+                label="Descargar documentos y reportes"
+                sublabel="Excel, no encontrados y envío por WhatsApp"
+                checked={dataExport}
+                disabled={savingSheets}
+                onToggle={() => { if (!savingSheets) void handleToggleData('dataExport', !dataExport) }}
+              />
+            )}
             {sheetsEnabled && (
               <SettingsNavRow
                 icon={FileSpreadsheet}

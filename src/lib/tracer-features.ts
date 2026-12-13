@@ -2,9 +2,16 @@ import { useEffect, useState } from 'react'
 import { apiRequest } from './api'
 import { getCompanyId, getOperatorName } from './context'
 import { setScannerAllowed } from './scanner-gate'
+import { inheritDataFlags } from './data-flags'
+
+export { inheritDataFlags }
 
 export type TracerFeatures = {
   sheetsEnabled: boolean
+  /** Subir documentos a la base de datos (hija de sheetsEnabled; hereda su valor si el servidor no la envía). */
+  dataImport: boolean
+  /** Descargar documentos y reportes (Excel, no encontrados…) y enviarlos por WhatsApp (hija de sheetsEnabled). */
+  dataExport: boolean
   scannerEnabled: boolean
   activityLog: boolean
   sendEmail: boolean
@@ -62,7 +69,7 @@ export function useTracerFeatures(): TracerFeatures {
   const [features, setFeatures] = useState<TracerFeatures>(() => {
     if (cached && cacheCompanyId === cacheKey(companyId)) return cached
     return {
-      sheetsEnabled: false, activityLog: false, sendEmail: false, emailTo: '',
+      sheetsEnabled: false, dataImport: false, dataExport: false, activityLog: false, sendEmail: false, emailTo: '',
       whatsappTrazabilidad: false, whatsappUnified: false, whatsappAudio: false, whatsappCatalog: false,
       whatsappDocument: false, markerEditor: false, registrarActividad: false,
       locationsEnabled: false,
@@ -95,7 +102,7 @@ export function useTracerFeatures(): TracerFeatures {
 
     if (!companyId) {
       setFeatures({
-        sheetsEnabled: false, activityLog: false, sendEmail: false, emailTo: '',
+        sheetsEnabled: false, dataImport: false, dataExport: false, activityLog: false, sendEmail: false, emailTo: '',
         whatsappTrazabilidad: false, whatsappUnified: false, whatsappAudio: false, whatsappCatalog: false,
         whatsappDocument: false, markerEditor: false, registrarActividad: false,
         locationsEnabled: false,
@@ -159,6 +166,7 @@ async function loadFeatures(companyId: string): Promise<TracerFeatures> {
         const [feat, email] = await Promise.all([
           apiRequest<{
             sheetsEnabled: boolean; activityLog: boolean; sendEmail: boolean
+            dataImport?: boolean; dataExport?: boolean
             scannerEnabled?: boolean
             whatsappTrazabilidad?: boolean
             whatsappUnified?: boolean; whatsappAudio?: boolean; whatsappCatalog?: boolean
@@ -171,6 +179,7 @@ async function loadFeatures(companyId: string): Promise<TracerFeatures> {
         ])
         const next: TracerFeatures = {
           sheetsEnabled: feat.sheetsEnabled ?? false,
+          ...inheritDataFlags(feat),
           // Default-on: un backend que aún no envía la clave no apaga el escáner.
           scannerEnabled: feat.scannerEnabled ?? true,
           activityLog: feat.activityLog ?? false,
