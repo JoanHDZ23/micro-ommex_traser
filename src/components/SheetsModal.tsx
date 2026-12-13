@@ -4,7 +4,7 @@ import {
   X, Upload, FileSpreadsheet, Loader2, ExternalLink, Trash2, Download,
   CheckCircle2, AlertCircle, Table2, FileText, Eye, ArrowLeft,
   Pencil, Save, Plus, Database, RefreshCw, FilePlus, PackagePlus, Filter,
-  Star, LayoutGrid, List, Package, SlidersHorizontal, ScanLine, Lock, Camera, Search, MoreVertical,
+  Star, LayoutGrid, List, Package, SlidersHorizontal, ScanLine, Lock, Camera, Search, MoreVertical, MessageCircle,
 } from 'lucide-react'
 import { effectiveQtyMode, getPrimarySheetId, getSheetColumns, hasSheetColumns, hydrateDbSettings, parseExpectedQty, rowStatus, setPrimarySheet, setSheetColumns, type CountStatus, type QtyMode } from '../lib/db-settings'
 import { apiRequest, fileToBase64, syncSheetToGoogle, warmSheetCache, type CompanySheet, type Operation, type ParsedTable, type SheetData } from '../lib/api'
@@ -30,6 +30,9 @@ import { NotFoundCodesPanel } from './NotFoundCodesPanel'
 import { MarksReviewPanel } from './MarksReviewPanel'
 import { OfflineDataStatus } from './OfflineDataStatus'
 import { buildStyledXlsx, downloadBlob } from '../lib/xlsx-styled'
+import { useWhatsAppFileSupport } from '../lib/whatsapp-file'
+import type { ExportPrep } from '../lib/whatsapp-excel'
+import { SendExcelWhatsAppModal } from './SendExcelWhatsAppModal'
 import {
   parseFileLocally, parsePdfLocally, isPdf, saveLocalTable, listLocalTables,
   getLocalTable, updateLocalTableRows, deleteLocalTable, cacheSheetData,
@@ -1114,6 +1117,12 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
   // Si no viene companyId (p. ej. abriendo la app directamente para probar),
   // usamos 'demo' para que las tablas locales tengan dónde agruparse.
   const companyId = getCompanyId() || 'demo'
+  // Permisos de la base de datos (DATA): subir documentos y descargar/enviar son cosas distintas.
+  const { dataImport, dataExport, whatsappDocument } = useTracerFeatures()
+  // "Enviar por WhatsApp" necesita ambos permisos y que el servidor tenga la ruta nueva.
+  const waFileSupport = useWhatsAppFileSupport(dataExport && whatsappDocument)
+  const canSendWa = dataExport && whatsappDocument && waFileSupport !== false
+  const [waExport, setWaExport] = useState<{ prep: ExportPrep; sheetName: string; modeLabel: string } | null>(null)
 
   const [file, setFile] = useState<File | null>(null)
   const [sheetName, setSheetName] = useState('')
@@ -1806,14 +1815,14 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
    * (sin marcar, o marcado por debajo de lo esperado) · 'filtered' = `rows`
    * ya viene filtrado desde la pantalla. Devuelve cuántas filas se exportaron.
    */
-  const exportTableXlsx = async (
+  const buildExport = async (
     meta: { id: string; sheetName: string },
     headers: string[],
     rows: string[][],
     mode: DownloadMode = 'all',
     /** Tabla completa cuando `rows` es solo una parte (lo filtrado). */
     fullRowsForKeys?: string[][],
-  ): Promise<number> => {
+  ): Promise<ExportPrep> => {
     // Marcas hechas sin conexión que aún no llegaron: el Excel saldría sin ellas.
     const queued = await countPendingMarks()
     if (queued > 0) {
@@ -1867,23 +1876,59 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
             : []),
       ]
     })
-    const blob = buildStyledXlsx({
-      headers: outHeaders, rows: outRows, markedRows, boldMarkedColumn: width,
-      // Números como números (igual que en el Excel original); el código, como texto.
-      numbers: true,
-      textColumns: codeCol >= 0 ? new Set([codeCol]) : undefined,
-    })
     const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '_').trim()
     const safeName = safe(meta.sheetName || 'data') || 'data'
     const scopeTag = scope.id ? `_${safe(scope.name)}` : ''
     const modeTag = mode === 'all' ? '' : `_${DOWNLOAD_MODE_LABEL[mode].toLowerCase()}`
     const stamp = new Date().toISOString().slice(0, 10)
-    downloadBlob(blob, `${safeName}${scopeTag}${modeTag}_${stamp}.xlsx`)
-    return outRows.length
+    return {
+      headers: outHeaders, rows: outRows, markedRows, boldMarkedColumn: width,
+      textColumns: codeCol >= 0 ? new Set([codeCol]) : undefined,
+      baseName: `${safeName}${scopeTag}${modeTag}_${stamp}`,
+      originalWidth: width,
+    }
   }
 
-  const handleDownload = async (sheet: CompanySheet, mode: DownloadMode = 'all') => {
-    if (!companyId) return
+  /** Arma el .xlsx y lo descarga. Devuelve cuántas filas se exportaron. */
+  const exportTableXlsx = async (
+    meta: { id: string; sheetName: string },
+    headers: string[],
+    rows: string[][],
+    mode: DownloadMode = 'all',
+    fullRowsForKeys?: string[][],
+  ): Promise<number> => {
+    const prep = await buildExport(meta, headers, rows, mode, fullRowsForKeys)
+    const blob = buildStyledXlsx({
+      headers: prep.headers, rows: prep.rows, markedRows: prep.markedRows, boldMarkedColumn: prep.boldMarkedColumn,
+      // Números como números (igual que en el Excel original); el código, como texto.
+      numbers: true,
+      textColumns: prep.textColumns,
+    })
+    downloadBlob(blob, `${prep.baseName}.xlsx`)
+    return prep.rows.length
+  }
+
+  /** Abre la ventana "Enviar por WhatsApp" con la misma tabla que se descargaría. */
+  const prepareWhatsApp = async (
+    meta: { id: string; sheetName: string },
+    headers: string[],
+    rows: string[][],
+    mode: DownloadMode = 'all',
+    fullRowsForKeys?: string[][],
+  ) => {
+    setDownloadingId(meta.id); setError(null); setSuccess(null)
+    try {
+      const prep = await buildExport(meta, headers, rows, mode, fullRowsForKeys)
+      setWaExport({ prep, sheetName: meta.sheetName, modeLabel: DOWNLOAD_MODE_LABEL[mode] })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo preparar el archivo.')
+    } finally {
+      setDownloadingId(null)
+    }
+  }
+
+  const handleDownload = async (sheet: CompanySheet, mode: DownloadMode = 'all', via: 'download' | 'whatsapp' = 'download') => {
+    if (!companyId || (via === 'download' ? !dataExport : !canSendWa)) return
     setDownloadingId(sheet.id); setError(null)
     try {
       let headers: string[] = []
@@ -1916,6 +1961,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
           } catch { /* se queda la copia guardada */ }
         }
       }
+      if (via === 'whatsapp') { await prepareWhatsApp(sheet, headers, rows, mode); return }
       const n = await exportTableXlsx(sheet, headers, rows, mode)
       if (n === 0) setSuccess(`No hay filas ${DOWNLOAD_MODE_LABEL[mode].toLowerCase()}: se descargó el archivo solo con el encabezado.`)
       if (truncated) {
@@ -1931,11 +1977,12 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
   // Descarga desde el visor: lo que se ve en pantalla (ya guardado), todo o
   // con filtro (marcados / pendientes / lo filtrado en pantalla).
   const viewFilteredRef = useRef<string[][] | null>(null)
-  const downloadViewing = async (mode: DownloadMode = 'all') => {
-    if (!viewing || !companyId) return
+  const downloadViewing = async (mode: DownloadMode = 'all', via: 'download' | 'whatsapp' = 'download') => {
+    if (!viewing || !companyId || (via === 'download' ? !dataExport : !canSendWa)) return
     setDownloadingId(viewing.id); setError(null); setSuccess(null)
     try {
       const source = mode === 'filtered' ? (viewFilteredRef.current ?? viewing.rows ?? []) : (viewing.rows ?? [])
+      if (via === 'whatsapp') { await prepareWhatsApp(viewing, viewing.headers ?? [], source, mode, viewing.rows ?? []); return }
       const n = await exportTableXlsx(viewing, viewing.headers ?? [], source, mode, viewing.rows ?? [])
       if (n === 0) setSuccess(`No hay filas ${DOWNLOAD_MODE_LABEL[mode].toLowerCase()}: se descargó el archivo solo con el encabezado.`)
       if (viewing.rowsTruncated) {
@@ -2201,7 +2248,8 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                     leftIcon={<Pencil className="w-4 h-4" />}>
                     Editar<span className="sr-only sm:not-sr-only">&nbsp;datos</span>
                   </Button>
-                  {/* Descarga el Excel con los cambios guardados y las filas marcadas en verde */}
+                  {/* Descarga el Excel con los cambios guardados y las filas marcadas en verde (y lo envía por WhatsApp) */}
+                  {dataExport && (
                   <ActionMenu
                     label="Descargar Excel"
                     title="Descargar Excel"
@@ -2213,8 +2261,15 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                       { key: 'marked', label: 'Solo marcados', icon: <CheckCircle2 className="w-4 h-4 text-emerald-600" />, onSelect: () => void downloadViewing('marked') },
                       { key: 'pending', label: 'Solo pendientes', icon: <AlertCircle className="w-4 h-4 text-amber-600" />, onSelect: () => void downloadViewing('pending') },
                       { key: 'filtered', label: 'Lo filtrado en pantalla', icon: <Filter className="w-4 h-4" />, onSelect: () => void downloadViewing('filtered') },
+                      ...(canSendWa ? [
+                        { key: 'wa-all', label: 'Enviar toda la tabla por WhatsApp', icon: <MessageCircle className="w-4 h-4 text-[var(--color-wa)]" />, onSelect: () => void downloadViewing('all', 'whatsapp'), separatorBefore: true },
+                        { key: 'wa-marked', label: 'Enviar marcados por WhatsApp', icon: <MessageCircle className="w-4 h-4 text-[var(--color-wa)]" />, onSelect: () => void downloadViewing('marked', 'whatsapp') },
+                        { key: 'wa-pending', label: 'Enviar pendientes por WhatsApp', icon: <MessageCircle className="w-4 h-4 text-[var(--color-wa)]" />, onSelect: () => void downloadViewing('pending', 'whatsapp') },
+                        { key: 'wa-filtered', label: 'Enviar lo filtrado por WhatsApp', icon: <MessageCircle className="w-4 h-4 text-[var(--color-wa)]" />, onSelect: () => void downloadViewing('filtered', 'whatsapp') },
+                      ] : []),
                     ]}
                   />
+                  )}
                   {(viewing.sheetUrl || primarySheetId !== viewing.id) && (
                     <ActionMenu
                       label="Más opciones de la tabla"
@@ -2300,7 +2355,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                   </div>
                   <h2 className="text-lg sm:text-xl font-bold">Documentos a Tablas</h2>
                   <p className="text-xs sm:text-sm mt-0.5 max-w-md" style={{ color: 'var(--hero-text-2)' }}>
-                    Importa CSV, Excel o PDF para consultar, editar y usar los datos en tus registros de trazabilidad.
+                    {dataImport ? 'Importa CSV, Excel o PDF para consultar, editar y usar los datos en tus registros de trazabilidad.' : 'Consulta y usa los datos en tus registros de trazabilidad.'}
                   </p>
                 </div>
               </section>
@@ -2368,12 +2423,13 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
             ) : null}
 
             {/* Códigos escaneados que no estaban en la DATA (se oculta si no hay) */}
-            <NotFoundCodesPanel companyId={companyId} onAdded={() => void loadSheets()} />
+            <NotFoundCodesPanel companyId={companyId} canDownload={dataExport} canAdd={dataImport} onAdded={() => void loadSheets()} />
 
             {/* Revisión diaria: marcas sin tabla, de filas que ya no existen o sobrantes */}
             <MarksReviewPanel companyId={companyId} sheets={sheets} />
 
             {/* ── Pestañas: tus tablas / importar un documento ── */}
+            {dataImport && (
             <div role="tablist" aria-label="Base de datos" className="grid grid-cols-2 gap-1 p-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)]">
               {([
                 { id: 'tablas', label: `Mis tablas${sheets.length ? ` (${sheets.length})` : ''}`, icon: <Table2 className="w-4 h-4" /> },
@@ -2391,8 +2447,9 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                 </button>
               ))}
             </div>
+            )}
 
-            {listTab === 'importar' && (() => {
+            {dataImport && listTab === 'importar' && (() => {
               const busy = importing || creating || appending
               const step: 1 | 2 | 3 = busy ? 3 : preview && preview.headers.length > 0 ? 2 : 1
               const pickOther = () => { resetUpload(); importInputRef.current?.click() }
@@ -2643,11 +2700,15 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                   <EmptyState
                     icon={<FileText className="w-8 h-8 mx-auto" />}
                     title="Aún no hay tablas importadas"
-                    description="Importa un CSV, Excel o PDF para consultarlo, marcar productos y traerlos a tus registros."
+                    description={dataImport ? 'Importa un CSV, Excel o PDF para consultarlo, marcar productos y traerlos a tus registros.' : 'Todavía no hay tablas para consultar. Cuando el administrador suba un documento, aparecerá aquí.'}
                   />
-                  <Button variant="primary" fullWidth leftIcon={<Upload className="w-4 h-4" />} onClick={() => setListTab('importar')}>
-                    Importar mi primer documento
-                  </Button>
+                  {dataImport ? (
+                    <Button variant="primary" fullWidth leftIcon={<Upload className="w-4 h-4" />} onClick={() => setListTab('importar')}>
+                      Importar mi primer documento
+                    </Button>
+                  ) : (
+                    <p className="text-xs text-center text-[var(--color-text-2)]">Tu cargo no tiene permitido subir documentos. Pídelo al administrador.</p>
+                  )}
                 </div>
               )}
 
@@ -2671,12 +2732,12 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                   const menuItems: ActionMenuItem[] = [
                     { key: 'view', label: 'Abrir tabla', icon: <Eye className="w-4 h-4 text-[var(--color-primary)]" />, onSelect: () => void handleView(s) },
                     { key: 'cols', label: 'Columnas', icon: <SlidersHorizontal className="w-4 h-4 text-[var(--color-primary)]" />, onSelect: () => void openColumnConfig(s) },
-                    {
+                    ...(dataImport ? [{
                       key: 'append',
                       label: 'Agregar Excel a esta tabla',
                       icon: <Upload className="w-4 h-4 text-emerald-600" />,
                       onSelect: () => pickFileToAppend(s.id),
-                    },
+                    }] : []),
                     {
                       key: 'primary',
                       label: isPrimary ? 'Quitar como principal' : 'Hacer principal',
@@ -2686,7 +2747,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                     ...(s.sheetUrl
                       ? [{ key: 'sheets', label: 'Abrir en Google Sheets', icon: <ExternalLink className="w-4 h-4 text-emerald-600" />, href: s.sheetUrl }]
                       : []),
-                    {
+                    ...(dataExport ? [                    {
                       key: 'download',
                       separatorBefore: true,
                       label: downloadingId === s.id ? 'Descargando…' : 'Descargar Excel',
@@ -2708,6 +2769,12 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                       onSelect: () => void handleDownload(s, 'pending'),
                       disabled: downloadingId === s.id,
                     },
+                    ...(canSendWa ? [
+                      { key: 'wa-all', label: 'Enviar por WhatsApp', icon: <MessageCircle className="w-4 h-4 text-[var(--color-wa)]" />, onSelect: () => void handleDownload(s, 'all', 'whatsapp'), disabled: downloadingId === s.id },
+                      { key: 'wa-marked', label: 'Enviar marcados por WhatsApp', icon: <MessageCircle className="w-4 h-4 text-[var(--color-wa)]" />, onSelect: () => void handleDownload(s, 'marked', 'whatsapp'), disabled: downloadingId === s.id },
+                      { key: 'wa-pending', label: 'Enviar pendientes por WhatsApp', icon: <MessageCircle className="w-4 h-4 text-[var(--color-wa)]" />, onSelect: () => void handleDownload(s, 'pending', 'whatsapp'), disabled: downloadingId === s.id },
+                    ] : []),
+                    ] : []),
                     ...(s.syncPending && s.sheetUrl
                       ? [{
                         key: 'sync',
@@ -3038,6 +3105,11 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
             )}
           </div>
         </div>
+      )}
+
+      {/* Enviar el Excel por WhatsApp (solo con descarga y documentos por WhatsApp permitidos) */}
+      {waExport && canSendWa && (
+        <SendExcelWhatsAppModal prep={waExport.prep} sheetName={waExport.sheetName} modeLabel={waExport.modeLabel} onClose={() => setWaExport(null)} />
       )}
     </>
   )
