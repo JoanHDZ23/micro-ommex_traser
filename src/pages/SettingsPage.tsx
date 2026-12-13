@@ -66,6 +66,7 @@ export function SettingsPage() {
   // Subir y descargar documentos (hijas de sheetsEnabled; heredan su valor si el servidor no las envía).
   const [dataImport, setDataImport] = useState(false)
   const [dataExport, setDataExport] = useState(false)
+  const [dataWhatsapp, setDataWhatsapp] = useState(false)
   const [savingSheets, setSavingSheets] = useState(false)
   const [feedbackSheets, setFeedbackSheets] = useState<string | null>(null)
 
@@ -96,7 +97,7 @@ export function SettingsPage() {
   // El panel root manda: una opción solo se ve si el root la permitió explícitamente.
   const can = (k: string) => allowed[k] === true
   // dataImport/dataExport cuelgan de sheetsEnabled: si el servidor no las lista, se hereda el permiso de la principal.
-  const canData = (k: 'dataImport' | 'dataExport') => (allowed[k] ?? allowed.sheetsEnabled) === true
+  const canData = (k: 'dataImport' | 'dataExport' | 'dataWhatsapp') => (allowed[k] ?? allowed.sheetsEnabled) === true
   const canAny = (...ks: string[]) => ks.some((k) => can(k)) // true si al menos una está permitida
 
   // Tipos de operación personalizados
@@ -201,7 +202,7 @@ export function SettingsPage() {
         const [cleanupData, featuresData, emailData] = await Promise.all([
           apiRequest<{ cleanupEnabled: boolean; cleanupDays: number; cleanupLastRun?: CleanupRun | null }>(`/settings/cleanup?companyId=${encodeURIComponent(companyId)}`),
           apiRequest<{
-            sheetsEnabled: boolean; dataImport?: boolean; dataExport?: boolean; activityLog: boolean; registrarActividad?: boolean; sendEmail: boolean
+            sheetsEnabled: boolean; dataImport?: boolean; dataExport?: boolean; dataWhatsapp?: boolean; activityLog: boolean; registrarActividad?: boolean; sendEmail: boolean
             whatsappUnified?: boolean; whatsappAudio?: boolean; whatsappCatalog?: boolean; whatsappDocument?: boolean; markerEditor?: boolean
             addProduct?: boolean; selectImage?: boolean; pasteImage?: boolean
             scannerEnabled?: boolean
@@ -217,6 +218,7 @@ export function SettingsPage() {
         const dataFlags = inheritDataFlags(featuresData)
         setDataImport(dataFlags.dataImport)
         setDataExport(dataFlags.dataExport)
+        setDataWhatsapp(dataFlags.dataWhatsapp)
         setActivityLog(featuresData.activityLog ?? false)
         setRegistrarActividad(featuresData.registrarActividad ?? false)
         setSendEmail(featuresData.sendEmail ?? false)
@@ -302,15 +304,15 @@ export function SettingsPage() {
     } finally { setSavingSheets(false) }
   }
 
-  const handleToggleData = async (key: 'dataImport' | 'dataExport', next: boolean) => {
+  const handleToggleData = async (key: 'dataImport' | 'dataExport' | 'dataWhatsapp', next: boolean) => {
     if (!companyId) { setFeedbackSheets('No se encontró el ID de empresa.'); return }
-    const set = key === 'dataImport' ? setDataImport : setDataExport
+    const set = key === 'dataImport' ? setDataImport : key === 'dataExport' ? setDataExport : setDataWhatsapp
     set(next)
     setSavingSheets(true); setFeedbackSheets(null)
     try {
       await apiRequest('/settings/features', { method: 'PUT', body: { companyId, [key]: next } })
       invalidateTracerFeaturesCache()
-      const what = key === 'dataImport' ? 'Subir documentos' : 'Descargar documentos y reportes'
+      const what = key === 'dataImport' ? 'Subir documentos' : key === 'dataExport' ? 'Descargar documentos y reportes' : 'Enviar documentos por WhatsApp'
       setFeedbackSheets(`✓ ${what} ${next ? 'habilitado' : 'deshabilitado'} para esta empresa`)
     } catch (err) {
       set(!next) // revertir en caso de error
@@ -623,6 +625,17 @@ export function SettingsPage() {
                 checked={dataExport}
                 disabled={savingSheets}
                 onToggle={() => { if (!savingSheets) void handleToggleData('dataExport', !dataExport) }}
+              />
+            )}
+            {sheetsEnabled && canData('dataWhatsapp') && (
+              <SettingsToggleRow
+                icon={FileSpreadsheet}
+                iconColor="#059669"
+                label="Enviar documentos por WhatsApp"
+                sublabel="Requiere poder descargar documentos"
+                checked={dataWhatsapp}
+                disabled={savingSheets}
+                onToggle={() => { if (!savingSheets) void handleToggleData('dataWhatsapp', !dataWhatsapp) }}
               />
             )}
             {sheetsEnabled && (
