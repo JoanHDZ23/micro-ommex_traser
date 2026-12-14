@@ -87,7 +87,7 @@ export function OperationDetailPage() {
   const [error, setError] = useState<string | null>(null)
   const [lightbox, setLightbox] = useState<PhotoRecord | null>(null)
   const [showWaSync, setShowWaSync] = useState(false)
-  const { whatsappTrazabilidad } = useTracerFeatures()
+  const { sendWhatsapp, emailAllowed } = useTracerFeatures()
   const [opTypes, setOpTypes] = useState<Array<{ id: string; label: string }>>([])
   useEffect(() => {
     const cid = getCompanyId()
@@ -211,7 +211,8 @@ export function OperationDetailPage() {
       <ShareButton
         trackingCode={operation.trackingCode}
         companyId={operation.companyId}
-        whatsappEnabled={whatsappTrazabilidad}
+        whatsappEnabled={sendWhatsapp}
+        emailEnabled={emailAllowed}
         onRequireSync={() => setShowWaSync(true)}
         verifyButton={
           <VerifyPhotosButton trackingCode={operation.trackingCode} />
@@ -447,12 +448,15 @@ function ShareButton({
   trackingCode,
   companyId,
   whatsappEnabled = true,
+  emailEnabled = true,
   onRequireSync,
   verifyButton,
 }: {
   trackingCode: string
   companyId?: string
   whatsappEnabled?: boolean
+  /** El cargo puede enviar el registro por correo. */
+  emailEnabled?: boolean
   /** Se invoca si WhatsApp no se pudo conectar automáticamente (requiere QR). */
   onRequireSync?: () => void
   /** Tercer botón opcional en la fila de acciones (p. ej. "Verificar fotos"). */
@@ -532,6 +536,7 @@ function ShareButton({
   }
 
   const sendEmail = () => {
+    if (!emailEnabled) return
     if (!emailTo) {
       notifyToast('error', 'No hay correo destinatario', 'Añádelo en Configuración → Enviar por correo.', 'email')
       return
@@ -541,13 +546,14 @@ function ShareButton({
     sendOperationEmailInBackground(trackingCode, emailTo)
   }
 
+  const canShare = whatsappEnabled || emailEnabled
   const toggle = (to: string) => {
     setSelected((prev) => { const n = new Set(prev); n.has(to) ? n.delete(to) : n.add(to); return n })
   }
 
   return (
     <div className="space-y-2">
-      <div className={`grid gap-2 ${whatsappEnabled && verifyButton ? 'grid-cols-3' : whatsappEnabled || verifyButton ? 'grid-cols-2' : 'grid-cols-1'}`}>
+      <div className={`grid gap-2 ${['grid-cols-1', 'grid-cols-1', 'grid-cols-2', 'grid-cols-3'][[whatsappEnabled, canShare, Boolean(verifyButton)].filter(Boolean).length]}`}>
         {/* Botón rápido de WhatsApp: abre directamente el selector de chats. */}
         {whatsappEnabled && (
           <button
@@ -559,6 +565,7 @@ function ShareButton({
             WhatsApp
           </button>
         )}
+        {canShare && (
         <button
           onClick={() => void openModal()}
           className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-gray-200 bg-white text-gray-700 text-sm font-semibold hover:bg-gray-50 active:scale-[0.98] transition-colors"
@@ -566,6 +573,7 @@ function ShareButton({
           <Share2 className="w-4 h-4" />
           Compartir
         </button>
+        )}
         {verifyButton}
       </div>
       {msg && (
@@ -601,6 +609,7 @@ function ShareButton({
                   </div>
                 </button>
                 )}
+                {emailEnabled && (
                 <button onClick={sendEmail}
                   className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:border-indigo-400 hover:bg-indigo-50 transition-colors disabled:opacity-50">
                   <div className="w-10 h-10 rounded-full bg-indigo-50 flex items-center justify-center flex-shrink-0">
@@ -613,6 +622,7 @@ function ShareButton({
                     </p>
                   </div>
                 </button>
+                )}
               </div>
             ) : (
               <>

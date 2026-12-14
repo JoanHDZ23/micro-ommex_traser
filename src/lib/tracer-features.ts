@@ -3,8 +3,9 @@ import { apiRequest } from './api'
 import { getCompanyId, getOperatorName } from './context'
 import { setScannerAllowed } from './scanner-gate'
 import { inheritDataFlags } from './data-flags'
+import { registroEnvioFlags } from './registro-envio'
 
-export { inheritDataFlags }
+export { inheritDataFlags, registroEnvioFlags }
 
 export type TracerFeatures = {
   sheetsEnabled: boolean
@@ -19,6 +20,10 @@ export type TracerFeatures = {
   sendEmail: boolean
   emailTo: string
   whatsappTrazabilidad: boolean
+  /** El cargo puede enviar registros por WhatsApp (hija de whatsappTrazabilidad; hereda si el servidor no la envía). */
+  sendWhatsapp: boolean
+  /** El cargo puede enviar registros por correo de forma manual (default-on si el servidor no lo envía). */
+  emailAllowed: boolean
   whatsappUnified: boolean
   whatsappAudio: boolean
   whatsappCatalog: boolean
@@ -72,7 +77,7 @@ export function useTracerFeatures(): TracerFeatures {
     if (cached && cacheCompanyId === cacheKey(companyId)) return cached
     return {
       sheetsEnabled: false, dataImport: false, dataExport: false, dataWhatsapp: false, activityLog: false, sendEmail: false, emailTo: '',
-      whatsappTrazabilidad: false, whatsappUnified: false, whatsappAudio: false, whatsappCatalog: false,
+      whatsappTrazabilidad: false, sendWhatsapp: false, emailAllowed: true, whatsappUnified: false, whatsappAudio: false, whatsappCatalog: false,
       whatsappDocument: false, markerEditor: false, registrarActividad: false,
       locationsEnabled: false,
       // Acciones base: default-on mientras carga, para no "parpadear" ocultándolas.
@@ -105,7 +110,7 @@ export function useTracerFeatures(): TracerFeatures {
     if (!companyId) {
       setFeatures({
         sheetsEnabled: false, dataImport: false, dataExport: false, dataWhatsapp: false, activityLog: false, sendEmail: false, emailTo: '',
-        whatsappTrazabilidad: false, whatsappUnified: false, whatsappAudio: false, whatsappCatalog: false,
+        whatsappTrazabilidad: false, sendWhatsapp: false, emailAllowed: true, whatsappUnified: false, whatsappAudio: false, whatsappCatalog: false,
         whatsappDocument: false, markerEditor: false, registrarActividad: false,
         locationsEnabled: false,
         scannerEnabled: true,
@@ -171,6 +176,8 @@ async function loadFeatures(companyId: string): Promise<TracerFeatures> {
             dataImport?: boolean; dataExport?: boolean; dataWhatsapp?: boolean
             scannerEnabled?: boolean
             whatsappTrazabilidad?: boolean
+            sendWhatsapp?: boolean
+            registroEnvio?: { whatsapp?: boolean; correo?: boolean }
             whatsappUnified?: boolean; whatsappAudio?: boolean; whatsappCatalog?: boolean
             whatsappDocument?: boolean; markerEditor?: boolean; registrarActividad?: boolean
             locationsEnabled?: boolean
@@ -188,6 +195,7 @@ async function loadFeatures(companyId: string): Promise<TracerFeatures> {
           sendEmail: feat.sendEmail ?? false,
           emailTo: email.emailTo ?? '',
           whatsappTrazabilidad: feat.whatsappTrazabilidad ?? false,
+          ...registroEnvioFlags(feat),
           whatsappUnified: feat.whatsappUnified ?? false,
           whatsappAudio: feat.whatsappAudio ?? false,
           whatsappCatalog: feat.whatsappCatalog ?? false,
@@ -210,3 +218,4 @@ async function loadFeatures(companyId: string): Promise<TracerFeatures> {
         setScannerAllowed(next.scannerEnabled)
         return next
 }
+

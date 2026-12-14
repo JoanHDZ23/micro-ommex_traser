@@ -621,6 +621,7 @@ export function WizardPage() {
   }
 
   const openShareMatrix = async () => {
+    if (!features.sendWhatsapp) return
     const companyId = getCompanyId()
     if (!companyId) { setFeedback('No se pudo identificar la empresa.'); return }
     try {
@@ -2482,9 +2483,9 @@ export function WizardPage() {
       // Ya NO se envía automáticamente al completar: el usuario elige el canal
       // (WhatsApp/correo) y, si hay varios chats, a cuáles enviar, usando los
       // botones de compartir del registro.
-      setFeedback(isResave
-        ? '✓ Cambios guardados. Usa "WhatsApp" o "Correo" para compartir.'
-        : '✓ Registro completado. Usa "WhatsApp" o "Correo" para compartir.')
+      const canales = [features.sendWhatsapp && '"WhatsApp"', features.emailAllowed && '"Correo"'].filter(Boolean).join(' o ')
+      const base = isResave ? '✓ Cambios guardados' : '✓ Registro completado'
+      setFeedback(canales ? `${base}. Usa ${canales} para compartir.` : base)
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : 'Error.')
     } finally {
@@ -2508,7 +2509,7 @@ export function WizardPage() {
 
   // Envía el registro completo por WhatsApp (manual, para registros ya completados).
   const handleShareOperation = async () => {
-    if (!trackingCode) return
+    if (!trackingCode || !features.sendWhatsapp) return
     // Antes de enviar, asegura que la sesión de WhatsApp esté conectada para
     // evitar errores y que no se envíen todas las imágenes.
     const connected = await ensureWhatsAppConnected()
@@ -2529,7 +2530,7 @@ export function WizardPage() {
 
   // Envía el registro completo por correo electrónico (segundo plano).
   const handleShareEmail = () => {
-    if (!trackingCode) return
+    if (!trackingCode || !features.emailAllowed) return
     sendOperationEmailInBackground(trackingCode)
   }
 
@@ -2933,6 +2934,7 @@ export function WizardPage() {
               </div>
             )}
             {/* Datos a incluir en el mensaje de WhatsApp */}
+            {features.sendWhatsapp && (
             <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-2)] mb-2">Datos a incluir en el mensaje</p>
               <div className="flex flex-wrap gap-1.5">
@@ -2959,21 +2961,28 @@ export function WizardPage() {
                 })}
               </div>
             </div>
+            )}
             <div className="flex gap-2">
               <button onClick={() => void handleReopen()} disabled={uploading} className="flex-1 h-12 rounded-xl bg-[var(--color-surface)] text-[var(--color-text)] text-sm font-semibold flex items-center justify-center gap-1.5 border border-[var(--color-border-strong)] active:scale-[0.98] transition">
                 <Edit3 className="w-4 h-4" aria-hidden="true" /> Editar
               </button>
+              {features.sendWhatsapp && (
               <button onClick={() => void handleShareOperation()} disabled={uploading} className="flex-1 h-12 rounded-xl bg-[var(--color-wa)] hover:bg-[var(--color-wa-dark)] text-white text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition">
                 <Send className="w-4 h-4" aria-hidden="true" /> WhatsApp
               </button>
+              )}
+              {features.emailAllowed && (
               <button onClick={handleShareEmail} disabled={uploading} className="flex-1 h-12 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition">
                 <Mail className="w-4 h-4" aria-hidden="true" /> Correo
               </button>
+              )}
             </div>
+            {features.sendWhatsapp && (
             <button onClick={() => void openShareMatrix()} disabled={uploading}
               className="w-full h-11 rounded-xl border-2 border-[var(--color-wa)] text-[var(--color-wa)] bg-[var(--color-surface)] text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50">
               <Send className="w-4 h-4" aria-hidden="true" /> Enviar por partes a cada chat…
             </button>
+            )}
           </div>
         )}
 
