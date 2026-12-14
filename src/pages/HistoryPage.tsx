@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Activity, ArrowDown, ArrowUp, Calendar, Camera, ChevronRight, Filter, Package, Search } from 'lucide-react'
 import { apiRequest, type Operation, type PaginatedOperations } from '../lib/api'
 import { OPERATION_LABELS, operationTypeLabel } from '../lib/constants'
 import { getCompanyId } from '../lib/context'
+import { initialState, save as saveHistoryState, toUrl } from '../lib/history-state'
 import { GuideModal, type GuideStep } from '../components/GuideModal'
 import {
   Badge,
@@ -79,16 +80,36 @@ export function HistoryPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [totalPages, setTotalPages] = useState(1)
-  const [page, setPage] = useState(1)
+
+  // Página y filtros se conservan al entrar a una operación y volver (URL + pestaña).
+  const [searchParams, setSearchParams] = useSearchParams()
+  const historyKey = getCompanyId() || ''
+  const [initial] = useState(() => initialState(searchParams, historyKey))
+  const [page, setPage] = useState(initial.page)
 
   // Filters
-  const [filterType, setFilterType] = useState<string>('')
-  const [filterDate, setFilterDate] = useState<string>('')
-  const [filterOperator, setFilterOperator] = useState<string>('')
-  const [filterProduct, setFilterProduct] = useState<string>('')
+  const [filterType, setFilterType] = useState<string>(initial.type)
+  const [filterDate, setFilterDate] = useState<string>(initial.date)
+  const [filterOperator, setFilterOperator] = useState<string>(initial.operator)
+  const [filterProduct, setFilterProduct] = useState<string>(initial.product)
   // Cantidad de filtros activos (insignia del botón y mensaje del estado vacío).
   const activeFilters = [filterType, filterDate, filterOperator, filterProduct].filter(Boolean).length
-  const [showFilters, setShowFilters] = useState(false)
+  const [showFilters, setShowFilters] = useState(() => [initial.type, initial.date, initial.operator, initial.product].some(Boolean))
+  // Al volver, se muestra de nuevo la operación que se abrió.
+  const lastOpenedRef = useRef<string | undefined>(initial.lastOpened)
+
+  useEffect(() => {
+    const state = { page, type: filterType, date: filterDate, operator: filterOperator, product: filterProduct, ...(lastOpenedRef.current ? { lastOpened: lastOpenedRef.current } : {}) }
+    saveHistoryState(historyKey, state)
+    const next = toUrl(state)
+    if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true })
+  }, [page, filterType, filterDate, filterOperator, filterProduct, historyKey, searchParams, setSearchParams])
+
+  const openOperation = (trackingCode: string) => {
+    lastOpenedRef.current = trackingCode
+    saveHistoryState(historyKey, { page, type: filterType, date: filterDate, operator: filterOperator, product: filterProduct, lastOpened: trackingCode })
+    navigate(`/operation/${trackingCode}`)
+  }
 
   // Tipos de operación (para resolver labels de tipos personalizados y el filtro).
   type OpTypeDef = { id: string; label: string; descripcion?: string }
@@ -120,6 +141,8 @@ export function HistoryPage() {
       const result = await apiRequest<PaginatedOperations>(`/operations?${params.toString()}`)
       setOperations(result.operations)
       setTotalPages(result.pagination.pages)
+      // Si la página guardada ya no existe (se borraron operaciones), se va a la última.
+      if (result.pagination.pages >= 1 && page > result.pagination.pages) setPage(result.pagination.pages)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudieron cargar las operaciones')
     } finally {
@@ -133,6 +156,20 @@ export function HistoryPage() {
     const t = setTimeout(() => { void load() }, 350)
     return () => clearTimeout(t)
   }, [load])
+
+  // Al volver de una operación: se lleva a la vista y se enfoca la que se abrió (una sola vez).
+  useEffect(() => {
+    const code = lastOpenedRef.current
+    if (!code || operations.length === 0) return
+    const el = document.querySelector<HTMLElement>(`[data-op="${CSS.escape(code)}"]`)
+    if (!el) return
+    lastOpenedRef.current = undefined
+    saveHistoryState(historyKey, { page, type: filterType, date: filterDate, operator: filterOperator, product: filterProduct })
+    el.scrollIntoView({ block: 'center' })
+    el.focus({ preventScroll: true })
+  // Solo cuando llega la lista; el resto se lee en ese momento.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [operations])
 
   return (
     <div className="p-4 space-y-4">
@@ -210,6 +247,13 @@ export function HistoryPage() {
               className="w-full pl-9 pr-3 min-h-[44px] rounded-lg border border-[var(--color-border-strong)] text-sm text-[var(--color-text)] bg-[var(--color-surface)]"
             />
           </div>
+          {activeFilters > 0 && (
+            <div className="flex justify-end">
+              <Button variant="ghost" size="sm" onClick={() => { setFilterType(''); setFilterDate(''); setFilterOperator(''); setFilterProduct(''); setPage(1) }}>
+                Limpiar filtros
+              </Button>
+            </div>
+          )}
         </Card>
       )}
 
@@ -256,7 +300,8 @@ export function HistoryPage() {
                     <li key={op.trackingCode}>
                       <button
                         type="button"
-                        onClick={() => navigate(`/operation/${op.trackingCode}`)}
+                        data-op={op.trackingCode}
+                        onClick={() => openOperation(op.trackingCode)}
                         className="w-full flex items-center gap-3 px-3 py-3 min-h-[72px] text-left transition-colors hover:bg-[var(--color-bg)] active:bg-[var(--color-bg)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40 focus-visible:outline-none"
                       >
                         {/* Avatar redondo (estilo contacto de chat) */}
