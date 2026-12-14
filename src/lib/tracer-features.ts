@@ -177,6 +177,7 @@ async function loadFeatures(companyId: string): Promise<TracerFeatures> {
             scannerEnabled?: boolean
             whatsappTrazabilidad?: boolean
             sendWhatsapp?: boolean
+            sendCorreo?: boolean
             registroEnvio?: { whatsapp?: boolean; correo?: boolean }
             whatsappUnified?: boolean; whatsappAudio?: boolean; whatsappCatalog?: boolean
             whatsappDocument?: boolean; markerEditor?: boolean; registrarActividad?: boolean

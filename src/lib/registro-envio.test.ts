@@ -20,3 +20,10 @@ test('correo: permitido salvo negación explícita del cargo', () => {
   assert.equal(registroEnvioFlags({ registroEnvio: { correo: true } }).emailAllowed, true)
   assert.equal(registroEnvioFlags({ registroEnvio: { correo: false } }).emailAllowed, false)
 })
+
+test('correo: el root o el cargo lo apagan con sendCorreo, independiente de WhatsApp', () => {
+  assert.equal(registroEnvioFlags({ sendCorreo: false, registroEnvio: { correo: false } }).emailAllowed, false)
+  assert.equal(registroEnvioFlags({ sendCorreo: false }).emailAllowed, false)
+  const f = registroEnvioFlags({ whatsappTrazabilidad: true, sendWhatsapp: false, sendCorreo: true })
+  assert.equal(f.sendWhatsapp, false); assert.equal(f.emailAllowed, true)
+})
