@@ -84,7 +84,8 @@ export function WhatsAppSendButton({
       )
       const opts = (r.destinations ?? []).filter((d) => d?.to)
       if (opts.length === 0 && r.whatsappTo) opts.push({ id: 'legacy', label: 'Chat configurado', to: r.whatsappTo })
-      setSelected(new Set(opts.map((d) => d.to)))
+      // Nada preseleccionado: el usuario marca los chats a los que quiere enviar.
+      setSelected(new Set())
       setManual(EMPTY_PENDING)
       return await new Promise<string[] | null>((resolve) => setModal({ open: true, options: opts, resolve }))
     } catch {
