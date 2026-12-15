@@ -51,15 +51,18 @@ export function sendOperationWhatsAppInBackground(trackingCode: string, tos: str
   })
 }
 
-/** Envía el registro por correo a los destinatarios configurados (segundo plano). */
-export function sendOperationEmailInBackground(trackingCode: string, emailTo?: string): boolean {
+/** Envía el registro por correo a los correos escritos (o, sin ellos, al de la empresa), en segundo plano. */
+export function sendOperationEmailInBackground(trackingCode: string, emails?: string[]): boolean {
+  const list = emails?.filter(Boolean) ?? []
   return runSendInBackground({
     channel: 'email',
     label: `Registro ${trackingCode}`,
-    key: `mail:op:${trackingCode}`,
+    key: `mail:op:${trackingCode}:${list.join(',')}`,
     run: async () => {
-      const r = await apiRequest<{ message?: string; to?: string }>(`/operations/${trackingCode}/send-email`, { method: 'POST' })
-      const to = r?.to ?? emailTo
+      const r = await apiRequest<{ message?: string; to?: string }>(`/operations/${trackingCode}/send-email`, {
+        method: 'POST', ...(list.length ? { body: { to: list } } : {}),
+      })
+      const to = r?.to ?? (list.length ? list.join(', ') : undefined)
       return { status: 'success', message: to ? `a ${to}` : (r?.message ?? 'Correo enviado') }
     },
   })

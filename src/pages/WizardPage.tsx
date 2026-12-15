@@ -38,6 +38,7 @@ import { missingAction, waSendTracked, type MissingSink } from '../lib/wa-retry'
 import { ensureWhatsAppConnected } from '../lib/ensure-whatsapp-connected'
 import type { PhotoRecord } from '../lib/api'
 import { useTracerFeatures } from '../lib/tracer-features'
+import { EmailRecipientsModal } from '../components/EmailRecipientsModal'
 import { OPERATION_UPDATED_EVENT } from '../lib/scan-lookup'
 import { getCompanyId } from '../lib/context'
 import { touchActivity } from '../lib/auth'
@@ -189,6 +190,8 @@ export function WizardPage() {
   const [showScanner, setShowScanner] = useState(false)
 
   const features = useTracerFeatures()
+  // Modal para escribir el/los correo(s) al enviar el registro por correo.
+  const [emailOpen, setEmailOpen] = useState(false)
 
   // ── Sesión persistente y carga optimizada ──
   // Mantiene la sesión activa cada 2 min mientras la vista está abierta (Req 3.5).
@@ -566,8 +569,8 @@ export function WizardPage() {
       if (opts.length === 0 && r.whatsappTo) opts.push({ id: 'legacy', label: 'Chat configurado', to: r.whatsappTo })
       // Siempre abrimos el modal: así se puede elegir el/los chats guardados
       // y/o escribir un número distinto para enviar SIN guardarlo.
-      // Preselecciona todos los guardados (si hay 1, queda marcado por defecto).
-      setDestSelected(new Set(opts.map((d) => d.to)))
+      // Nada preseleccionado: el usuario marca los chats a los que quiere enviar.
+      setDestSelected(new Set())
       setDestManual(EMPTY_PENDING)
       return await new Promise<string[] | null>((resolve) => setDestModal({ open: true, options: opts, resolve }))
     } catch {
@@ -629,10 +632,8 @@ export function WizardPage() {
       let dests = (r.destinations ?? []).filter((d) => d?.to)
       if (!dests.length && r.whatsappTo) dests = [{ id: r.whatsappTo, label: r.whatsappTo, to: r.whatsappTo }]
       if (!dests.length) { setFeedback('No hay chats de WhatsApp configurados. Ve a Configuración para agregarlos.'); return }
-      // Preselección: todas las partes a todos los chats.
-      const sel = new Set<string>()
-      for (const part of shareParts) for (const d of dests) sel.add(mkey(part.id, d.to))
-      setMatrixSel(sel)
+      // Nada preseleccionado: el usuario marca qué parte va a cada chat.
+      setMatrixSel(new Set())
       setMatrixModal({ open: true, dests })
     } catch {
       setFeedback('No se pudieron cargar los chats de WhatsApp.')
@@ -2529,9 +2530,10 @@ export function WizardPage() {
   }
 
   // Envía el registro completo por correo electrónico (segundo plano).
+  // Abre el modal para escribir el/los correo(s) de destino.
   const handleShareEmail = () => {
     if (!trackingCode || !features.emailAllowed) return
-    sendOperationEmailInBackground(trackingCode)
+    setEmailOpen(true)
   }
 
   // ── Delete photo ──
@@ -4101,6 +4103,9 @@ export function WizardPage() {
         title="Vincular WhatsApp" icon={<MessageCircle className="w-4 h-4 text-[var(--color-wa)]" />}>
         <WhatsAppSync syncOnly />
       </Modal>
+
+      <EmailRecipientsModal open={emailOpen} companyId={getCompanyId() ?? ''} onClose={() => setEmailOpen(false)}
+        onSend={(emails) => { setEmailOpen(false); if (trackingCode) sendOperationEmailInBackground(trackingCode, emails) }} />
 
       {/* El resultado de los envíos (WhatsApp/correo) se muestra en la
           notificación flotante global (SendToasts), sin bloquear la pantalla. */}

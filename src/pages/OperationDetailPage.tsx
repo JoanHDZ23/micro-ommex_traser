@@ -9,6 +9,7 @@ import { operationTypeLabel } from '../lib/constants'
 import { getCompanyId } from '../lib/context'
 import { GuideModal, type GuideStep } from '../components/GuideModal'
 import { WhatsAppSync } from '../components/WhatsAppSync'
+import { EmailRecipientsModal } from '../components/EmailRecipientsModal'
 import { EMPTY_PENDING, WaContactsPicker, commitPending, pendingTo, useGroupNames, type PendingContact } from '../components/WaContactsPicker'
 import { chatLabel, formatPhone, isGroupJid } from '../lib/wa-contacts'
 import { useTracerFeatures } from '../lib/tracer-features'
@@ -467,7 +468,7 @@ function ShareButton({
   const [msg, setMsg] = useState<string | null>(null)
   const [dests, setDests] = useState<WaDest[]>([])
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [emailTo, setEmailTo] = useState('')
+  const [emailOpen, setEmailOpen] = useState(false)
   const [connecting, setConnecting] = useState(false)
   // Contacto escrito sin pulsar "Agregar" (también se envía).
   const [pending, setPending] = useState<PendingContact>(EMPTY_PENDING)
@@ -483,12 +484,7 @@ function ShareButton({
         const list = (r.destinations ?? []).filter((d) => d?.to)
         if (list.length === 0 && r.whatsappTo) list.push({ id: 'legacy', label: 'Chat configurado', to: r.whatsappTo })
         setDests(list)
-        if (initialStep === 'whatsapp') setSelected(new Set(list.map((d) => d.to)))
       } catch { setDests([]) }
-      try {
-        const e = await apiRequest<{ emailTo: string }>(`/settings/email?companyId=${encodeURIComponent(companyId)}`)
-        setEmailTo((e.emailTo ?? '').trim())
-      } catch { setEmailTo('') }
     }
   }
 
@@ -521,9 +517,9 @@ function ShareButton({
     sendOperationWhatsAppInBackground(trackingCode, tos)
   }
 
-  // Siempre muestra el selector: chats guardados (preseleccionados) + contactos.
+  // Siempre muestra el selector: chats guardados (sin marcar) + contactos.
   const onPickWhatsApp = () => {
-    setStep('whatsapp'); setSelected(new Set(dests.map((d) => d.to))); setPending(EMPTY_PENDING)
+    setStep('whatsapp'); setSelected(new Set()); setPending(EMPTY_PENDING)
   }
 
   const pendingDest = pendingTo(pending)
@@ -537,13 +533,10 @@ function ShareButton({
 
   const sendEmail = () => {
     if (!emailEnabled) return
-    if (!emailTo) {
-      notifyToast('error', 'No hay correo destinatario', 'Añádelo en Configuración → Enviar por correo.', 'email')
-      return
-    }
+    // Abre el modal para escribir el/los correo(s) de destino.
     setMsg(null)
     setOpen(false)
-    sendOperationEmailInBackground(trackingCode, emailTo)
+    setEmailOpen(true)
   }
 
   const canShare = whatsappEnabled || emailEnabled
@@ -618,7 +611,7 @@ function ShareButton({
                   <div className="text-left min-w-0">
                     <p className="text-sm font-semibold text-gray-800">Correo electrónico</p>
                     <p className="text-[11px] text-gray-400 truncate">
-                      {emailTo ? `Enviar a: ${emailTo}` : 'Sin correo configurado (ve a Configuración)'}
+                      Escribe uno o varios correos
                     </p>
                   </div>
                 </button>
@@ -661,6 +654,8 @@ function ShareButton({
           </div>
         </div>
       )}
+      <EmailRecipientsModal open={emailOpen} companyId={companyId ?? ''} onClose={() => setEmailOpen(false)}
+        onSend={(emails) => { setEmailOpen(false); sendOperationEmailInBackground(trackingCode, emails) }} />
     </div>
   )
 }
