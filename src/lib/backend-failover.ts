@@ -1,24 +1,25 @@
 /**
- * backend-failover — Render principal + Render alternativo.
+ * backend-failover — Render principal + Render respaldo, con servidor preferido.
  *
- * Regla: SIEMPRE se usa el backend principal. Solo cuando el principal no
- * responde (fallo de conexión, timeout, o una respuesta de la plataforma Render
- * que no viene de nuestra app, p. ej. 503 "servicio suspendido") se marca como
- * caído y las peticiones van al alternativo. Mientras está caído, una sonda en
- * segundo plano consulta `<principal>/health` cada minuto; en cuanto responde,
- * se vuelve al principal. Así ninguna petición espera al principal caído.
+ * Regla: se usa el servidor PREFERIDO (el root lo elige en el panel; por
+ * defecto el principal). Solo cuando no responde (fallo de conexión, timeout o
+ * una respuesta de la plataforma Render que no viene de nuestra app, p. ej. 503
+ * "servicio suspendido" o "hibernate-wake-error") se marca como caído y las
+ * peticiones van al otro. Mientras está caído, una sonda consulta su /health
+ * cada minuto; en cuanto responde, se vuelve a él.
  *
- * El estado se guarda en localStorage para que todas las pestañas lo compartan
- * y no "redescubran" la caída una por una.
+ * La preferencia llega en `GET /health` → `routing.preferred` ('primary' |
+ * 'fallback'), guardada en la base que comparten los dos servidores. Se lee al
+ * cargar la app, en cada sonda y cada 2 minutos.
  *
- * Código al día: el principal solo se usa si su /health trae `apiLevel` >=
- * MIN_API_LEVEL. Un principal que responde pero corre código viejo cuenta como
- * caído (la sonda lo vuelve a usar en cuanto se actualice).
+ * El estado se guarda en localStorage para que todas las pestañas lo compartan.
  *
- * Seguridad ante duplicados: una petición que NO es GET solo se reenvía al
- * alternativo cuando sabemos que el principal no la procesó (error de conexión
- * o respuesta HTML de la plataforma). Un timeout de una mutación NO se reenvía
- * aquí (pudo haberse procesado); quien llama decide (cola de sync, etc.).
+ * Código al día: un servidor solo se usa si su /health trae `apiLevel` >=
+ * MIN_API_LEVEL; uno con código viejo cuenta como caído.
+ *
+ * Seguridad ante duplicados: una petición que NO es GET solo se reenvía al otro
+ * servidor cuando sabemos que el preferido no la procesó (error de conexión o
+ * respuesta de la plataforma). Un timeout de una mutación NO se reenvía aquí.
  */
 
 const DEFAULT_PRIMARY = 'https://ommex-backend.onrender.com'
@@ -36,19 +37,21 @@ const ENV: Record<string, string | undefined> = (import.meta as unknown as { env
 export const PRIMARY_ORIGIN = originOf(ENV.VITE_BACKEND_PRIMARY_ORIGIN, DEFAULT_PRIMARY)
 export const FALLBACK_ORIGIN = originOf(ENV.VITE_BACKEND_FALLBACK_ORIGIN, DEFAULT_FALLBACK)
 
+export type PreferredServer = 'primary' | 'fallback'
+
 const DOWN_KEY = 'ommex_backend_primary_down_until'
-/** Cuánto se considera caído el principal sin confirmación (la sonda lo renueva o lo limpia). */
+const PREF_KEY = 'ommex_backend_preferred'
+/** Cuánto se considera caído el preferido sin confirmación (la sonda lo renueva o lo limpia). */
 const DOWN_MS = 5 * 60_000
 const PROBE_EVERY_MS = 60_000
+const ROUTING_EVERY_MS = 2 * 60_000
 const PROBE_TIMEOUT_MS = 8_000
 /**
  * Nivel mínimo de API (campo `apiLevel` de /health) que necesita este frontend.
- * Un servidor que responde pero con código VIEJO (sin `apiLevel` o menor) se
- * trata como caído: atiende rutas que ya no coinciden ("Ruta no encontrada",
- * marcas que se pierden). Debe ir a la par de API_LEVEL en backend/src/app.ts.
+ * Debe ir a la par de API_LEVEL en backend/src/app.ts.
  */
 export const MIN_API_LEVEL = 2
-/** Espera máxima a la primera comprobación antes de mandar la petición al alternativo. */
+/** Espera máxima a la primera comprobación antes de mandar la petición al otro servidor. */
 const FIRST_CHECK_WAIT_MS = 3_000
 
 /** true si /health dice que el servidor tiene el nivel de API necesario. */
@@ -57,139 +60,230 @@ export function isCompatibleHealth(body: unknown, min = MIN_API_LEVEL): boolean 
   return Number.isFinite(level) && level >= min
 }
 
-/** Consulta /health del principal: true = responde y su código está al día. */
-async function primaryHealthy(): Promise<boolean> {
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
-  const timer = controller ? setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS) : null
-  try {
-    const res = await fetch(`${PRIMARY_ORIGIN}/health`, { cache: 'no-store', signal: controller?.signal })
-    if (!res.ok || !isAppResponse(res)) return false
-    const compatible = isCompatibleHealth(await res.json().catch(() => null))
-    if (!compatible) console.warn('[backend] el principal responde pero su código está desactualizado; se usa el alternativo')
-    return compatible
-  } catch {
-    return false
-  } finally {
-    if (timer) clearTimeout(timer)
-  }
+/** Preferencia publicada en /health (`routing.preferred`); null si no viene o no es válida. */
+export function routingFromHealth(body: unknown): PreferredServer | null {
+  const v = (body as { routing?: { preferred?: unknown } } | null)?.routing?.preferred
+  return v === 'primary' || v === 'fallback' ? v : null
 }
 
-let probeTimer: ReturnType<typeof setTimeout> | null = null
-let memDownUntil = 0
+// ── Estado compartido (localStorage, con respaldo en memoria) ──
+
+const mem: Record<string, string> = {}
+function readKey(key: string): string | null {
+  try { return localStorage.getItem(key) } catch { return mem[key] ?? null }
+}
+function writeKey(key: string, value: string | null): void {
+  if (value === null) delete mem[key]
+  else mem[key] = value
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch { /* storage bloqueado (iframe/privado): queda en memoria */ }
+}
+
+export function preferredServer(): PreferredServer {
+  return readKey(PREF_KEY) === 'fallback' ? 'fallback' : 'primary'
+}
+function preferredOrigin(): string {
+  return preferredServer() === 'fallback' ? FALLBACK_ORIGIN : PRIMARY_ORIGIN
+}
+function otherOrigin(): string {
+  return preferredServer() === 'fallback' ? PRIMARY_ORIGIN : FALLBACK_ORIGIN
+}
 
 function readDownUntil(): number {
-  try {
-    const v = Number(localStorage.getItem(DOWN_KEY) || 0)
-    return Number.isFinite(v) ? v : 0
-  } catch { return memDownUntil }
+  const v = Number(readKey(DOWN_KEY) || 0)
+  return Number.isFinite(v) ? v : 0
 }
 function writeDownUntil(v: number): void {
-  memDownUntil = v
-  try {
-    if (v > 0) localStorage.setItem(DOWN_KEY, String(v))
-    else localStorage.removeItem(DOWN_KEY)
-  } catch { /* storage bloqueado (iframe/privado): queda en memoria */ }
+  writeKey(DOWN_KEY, v > 0 ? String(v) : null)
 }
 
 function enabled(): boolean {
   return !!PRIMARY_ORIGIN && !!FALLBACK_ORIGIN && PRIMARY_ORIGIN !== FALLBACK_ORIGIN
 }
 
-export function isPrimaryDown(): boolean {
+/** true si el servidor preferido está marcado como caído (se usa el otro). */
+export function isPreferredDown(): boolean {
   return enabled() && Date.now() < readDownUntil()
 }
+/** Compatibilidad con el nombre anterior. */
+export const isPrimaryDown = isPreferredDown
 
 /** Origen que se usa ahora mismo (para mostrarlo o para URLs absolutas). */
 export function activeOrigin(): string {
-  return isPrimaryDown() ? FALLBACK_ORIGIN : PRIMARY_ORIGIN
+  if (!enabled()) return PRIMARY_ORIGIN
+  return isPreferredDown() ? otherOrigin() : preferredOrigin()
+}
+
+/** Servidor que se usa ahora mismo. */
+export function activeServer(): PreferredServer {
+  return activeOrigin() === FALLBACK_ORIGIN ? 'fallback' : 'primary'
 }
 
 function notify(): void {
   if (typeof window === 'undefined') return
-  window.dispatchEvent(new CustomEvent('ommex:backend-changed', { detail: { usingFallback: isPrimaryDown() } }))
+  window.dispatchEvent(new CustomEvent('ommex:backend-changed', {
+    detail: { active: activeServer(), preferred: preferredServer(), usingFallback: activeServer() === 'fallback' },
+  }))
 }
+
+/**
+ * Aplica una preferencia (la que publica el backend o la que acaba de guardar
+ * el root). Si cambia, se olvida la caída del preferido anterior y se
+ * comprueba el nuevo.
+ */
+export function setPreferredServer(next: PreferredServer): void {
+  if (!enabled() || next === preferredServer()) return
+  writeKey(PREF_KEY, next === 'fallback' ? 'fallback' : null)
+  writeDownUntil(0)
+  console.info(`[backend] servidor preferido: ${next === 'fallback' ? FALLBACK_ORIGIN : PRIMARY_ORIGIN}`)
+  notify()
+  if (typeof window !== 'undefined') void checkPreferredNow()
+}
+
+/** Lee la preferencia del cuerpo de /health y la aplica si cambió. Devuelve true si cambió. */
+function applyRouting(body: unknown): boolean {
+  const next = routingFromHealth(body)
+  if (!next || next === preferredServer()) return false
+  setPreferredServer(next)
+  return true
+}
+
+let probeTimer: ReturnType<typeof setTimeout> | null = null
 
 export function markPrimaryDown(): void {
   if (!enabled()) return
-  const wasDown = isPrimaryDown()
+  const wasDown = isPreferredDown()
   writeDownUntil(Date.now() + DOWN_MS)
   scheduleProbe()
   if (!wasDown) {
-    console.warn(`[backend] principal sin respuesta; usando el alternativo ${FALLBACK_ORIGIN}`)
+    console.warn(`[backend] ${preferredOrigin()} sin respuesta; usando ${otherOrigin()}`)
     notify()
   }
 }
 
-function markPrimaryUp(): void {
+function markPreferredUp(): void {
   const wasDown = readDownUntil() > 0
   writeDownUntil(0)
   if (probeTimer) { clearTimeout(probeTimer); probeTimer = null }
   if (wasDown) {
-    console.info('[backend] principal disponible de nuevo')
+    console.info(`[backend] ${preferredOrigin()} disponible de nuevo`)
     notify()
   }
 }
 
-async function probePrimary(): Promise<void> {
+/** Respuesta de /health de un servidor: null si no responde o no es nuestra app. */
+async function fetchHealth(origin: string): Promise<unknown | null> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = controller ? setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS) : null
+  try {
+    const res = await fetch(`${origin}/health`, { cache: 'no-store', signal: controller?.signal })
+    if (!res.ok || !isAppResponse(res)) return null
+    return await res.json().catch(() => null)
+  } catch {
+    return null
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/**
+ * Comprueba el preferido: true = responde y su código está al día. De paso lee
+ * la preferencia que publica; si el preferido no responde, la pregunta al otro
+ * servidor (así un cambio del root llega aunque el preferido esté caído).
+ */
+async function preferredHealthy(): Promise<boolean> {
+  const origin = preferredOrigin()
+  const body = await fetchHealth(origin)
+  if (body !== null) {
+    if (applyRouting(body)) return true // cambió el preferido: setPreferredServer ya lo comprueba
+    const compatible = isCompatibleHealth(body)
+    if (!compatible) console.warn(`[backend] ${origin} responde pero su código está desactualizado; se usa el otro servidor`)
+    return compatible
+  }
+  const other = await fetchHealth(otherOrigin())
+  if (other !== null && applyRouting(other)) return true
+  return false
+}
+
+async function probePreferred(): Promise<void> {
   probeTimer = null
-  if (!isPrimaryDown()) { if (readDownUntil() > 0) markPrimaryUp(); return }
-  if (await primaryHealthy()) { markPrimaryUp(); return }
+  if (!isPreferredDown()) { if (readDownUntil() > 0) markPreferredUp(); return }
+  if (await preferredHealthy()) { markPreferredUp(); return }
   writeDownUntil(Date.now() + DOWN_MS)
   scheduleProbe()
 }
 
 /**
- * Comprobación al cargar la app: si el principal no responde a /health (o su
- * código está desactualizado), se pasa al alternativo desde el inicio. Evita
- * que lecturas servidas desde la caché oculten que el principal no sirve.
+ * Comprobación al cargar la app (o al cambiar de preferido): si el preferido
+ * no responde a /health (o su código está desactualizado), se pasa al otro
+ * desde el inicio.
  */
-export async function checkPrimaryNow(): Promise<void> {
+export async function checkPreferredNow(): Promise<void> {
   if (!enabled() || offline() || typeof window === 'undefined') return
-  if (await primaryHealthy()) { if (readDownUntil() > 0) markPrimaryUp(); return }
+  if (await preferredHealthy()) { if (readDownUntil() > 0) markPreferredUp(); return }
   if (!offline()) markPrimaryDown()
+}
+/** Compatibilidad con el nombre anterior. */
+export const checkPrimaryNow = checkPreferredNow
+
+/** Relee cada cierto tiempo la preferencia en el servidor en uso. */
+async function refreshRouting(): Promise<void> {
+  if (!enabled() || offline()) return
+  const body = await fetchHealth(activeOrigin())
+  if (body !== null) applyRouting(body)
 }
 
 /** Primera comprobación en curso: las peticiones esperan su resultado (con límite). */
 let firstCheck: Promise<void> | null = null
 
-if (typeof window !== 'undefined') {
-  // Al arrancar: si quedó marcado caído de otra pestaña/sesión, retoma la sonda;
-  // si no, verifica el principal una vez.
-  if (isPrimaryDown()) scheduleProbe()
-  else if (enabled()) firstCheck = checkPrimaryNow().finally(() => { firstCheck = null })
+if (typeof window !== 'undefined' && enabled()) {
+  // Al arrancar: si quedó marcado caído de otra pestaña/sesión, retoma la sonda
+  // y relee la preferencia; si no, verifica el preferido una vez.
+  if (isPreferredDown()) { scheduleProbe(); void refreshRouting() }
+  else firstCheck = checkPreferredNow().finally(() => { firstCheck = null })
+  setInterval(() => { void refreshRouting() }, ROUTING_EVERY_MS)
+  // Otra pestaña cambió la preferencia o la caída: avisar a esta.
+  window.addEventListener('storage', (e) => { if (e.key === PREF_KEY || e.key === DOWN_KEY) notify() })
 }
 
 /**
  * Espera la primera comprobación. Si tarda más de FIRST_CHECK_WAIT_MS, la
- * petición va al alternativo (que tiene el código al día): nunca se manda al
- * principal sin saber si su código es compatible.
+ * petición va al otro servidor: nunca se manda al preferido sin saber si su
+ * código es compatible.
  */
-async function awaitFirstCheck(): Promise<'primary' | 'fallback'> {
+async function awaitFirstCheck(): Promise<'preferred' | 'other'> {
   const pending = firstCheck
-  if (!pending) return isPrimaryDown() ? 'fallback' : 'primary'
+  if (!pending) return isPreferredDown() ? 'other' : 'preferred'
   let timedOut = false
   await Promise.race([
     pending,
     new Promise<void>((r) => setTimeout(() => { timedOut = true; r() }, FIRST_CHECK_WAIT_MS)),
   ])
-  if (timedOut && firstCheck) return 'fallback'
-  return isPrimaryDown() ? 'fallback' : 'primary'
+  if (timedOut && firstCheck) return 'other'
+  return isPreferredDown() ? 'other' : 'preferred'
 }
 
 function scheduleProbe(): void {
   if (probeTimer || typeof window === 'undefined') return
-  probeTimer = setTimeout(() => { void probePrimary() }, PROBE_EVERY_MS)
+  probeTimer = setTimeout(() => { void probePreferred() }, PROBE_EVERY_MS)
 }
 
-/** Nuestra app siempre responde JSON (o binarios); la plataforma Render responde HTML. */
+/** Nuestra app responde JSON (o binarios con su tipo); la plataforma Render responde HTML o vacío. */
 function isAppResponse(res: Response): boolean {
   const ct = res.headers.get('content-type') || ''
-  return !ct.includes('text/html')
+  return !!ct && !ct.includes('text/html')
 }
 
-/** 502/503/504 en HTML = la plataforma (servicio suspendido, caído, desplegando). */
-function isPlatformFailure(res: Response): boolean {
-  return (res.status === 502 || res.status === 503 || res.status === 504) && !isAppResponse(res)
+/**
+ * 502/503/504 que no viene de nuestra app = la plataforma (servicio suspendido,
+ * dormido sin poder despertar, desplegando). Nuestros 503 siempre son JSON.
+ */
+export function isPlatformFailure(res: Pick<Response, 'status' | 'headers'>): boolean {
+  if (res.status !== 502 && res.status !== 503 && res.status !== 504) return false
+  const ct = res.headers.get('content-type') || ''
+  return !ct.includes('application/json')
 }
 
 function isAbort(err: unknown): boolean {
@@ -201,35 +295,44 @@ function offline(): boolean {
 }
 
 export interface FailoverOptions {
-  /** Nunca reenviar al alternativo (p. ej. envíos de WhatsApp, no idempotentes). */
+  /** Nunca reenviar al otro servidor (p. ej. envíos de WhatsApp, no idempotentes). */
   noReplay?: boolean
 }
 
+/** Separa una URL de backend en su ruta (sin origen); null si no es de nuestros servidores. */
+export function backendPath(url: string): string | null {
+  if (PRIMARY_ORIGIN && url.startsWith(PRIMARY_ORIGIN)) return url.slice(PRIMARY_ORIGIN.length)
+  if (FALLBACK_ORIGIN && url.startsWith(FALLBACK_ORIGIN)) return url.slice(FALLBACK_ORIGIN.length)
+  return null
+}
+
 /**
- * `fetch` con failover. Solo actúa sobre URLs del backend principal; cualquier
- * otra URL (o si no hay alternativo configurado) pasa directo a `fetch`.
+ * `fetch` con failover. Actúa sobre URLs de cualquiera de los dos servidores
+ * (las apps las arman con el principal): la petición va al preferido y, si no
+ * responde, al otro. Cualquier otra URL pasa directo a `fetch`.
  */
 export async function failoverFetch(url: string, init: RequestInit = {}, opts: FailoverOptions = {}): Promise<Response> {
-  if (!enabled() || !url.startsWith(PRIMARY_ORIGIN)) return fetch(url, init)
-  const altUrl = FALLBACK_ORIGIN + url.slice(PRIMARY_ORIGIN.length)
+  const path = enabled() ? backendPath(url) : null
+  if (path === null) return fetch(url, init)
 
-  if ((await awaitFirstCheck()) === 'fallback') {
+  if ((await awaitFirstCheck()) === 'other') {
     scheduleProbe()
-    return fetch(altUrl, init)
+    return fetch(otherOrigin() + path, init)
   }
 
+  const target = preferredOrigin() + path
+  const altUrl = otherOrigin() + path
   const canReplay = !opts.noReplay
 
   let res: Response
   try {
-    res = await fetch(url, init)
+    res = await fetch(target, init)
   } catch (err) {
-    // Sin internet: el problema no es el principal.
+    // Sin internet: el problema no es el servidor.
     if (offline()) throw err
     if (isAbort(err)) {
-      // Timeout (o cancelación): el principal no respondió a tiempo. Se marca
-      // caído para que el SIGUIENTE intento (reintento de quien llama) use el
-      // alternativo; no se reenvía aquí porque la señal ya está abortada.
+      // Timeout (o cancelación): se marca caído para que el SIGUIENTE intento
+      // use el otro servidor; no se reenvía aquí porque la señal ya está abortada.
       markPrimaryDown()
       throw err
     }
