@@ -17,6 +17,10 @@
  * Código al día: un servidor solo se usa si su /health trae `apiLevel` >=
  * MIN_API_LEVEL; uno con código viejo cuenta como caído.
  *
+ * Solo el panel root (/root-panel) cambia solo al otro servidor si el elegido
+ * no responde. El entorno de las compañías (Klock, Tracer, Horarios) trabaja
+ * ÚNICAMENTE con el servidor elegido en el panel root (sin reserva automática).
+ *
  * Seguridad ante duplicados: una petición que NO es GET solo se reenvía al otro
  * servidor cuando sabemos que el preferido no la procesó (error de conexión o
  * respuesta de la plataforma). Un timeout de una mutación NO se reenvía aquí.
@@ -110,9 +114,18 @@ export function isPreferredDown(): boolean {
 /** Compatibilidad con el nombre anterior. */
 export const isPrimaryDown = isPreferredDown
 
+/**
+ * true solo en el panel root: ahí se usa el servidor que esté en línea. En el
+ * entorno de las compañías se usa siempre el elegido por el root.
+ */
+export function failoverAllowed(pathname: string | undefined = typeof location !== 'undefined' ? location.pathname : undefined): boolean {
+  return !!pathname && /^\/root-panel(\/|$)/.test(pathname)
+}
+
 /** Origen que se usa ahora mismo (para mostrarlo o para URLs absolutas). */
 export function activeOrigin(): string {
   if (!enabled()) return PRIMARY_ORIGIN
+  if (!failoverAllowed()) return preferredOrigin()
   return isPreferredDown() ? otherOrigin() : preferredOrigin()
 }
 
@@ -231,7 +244,9 @@ export const checkPrimaryNow = checkPreferredNow
 /** Relee cada cierto tiempo la preferencia en el servidor en uso. */
 async function refreshRouting(): Promise<void> {
   if (!enabled() || offline()) return
-  const body = await fetchHealth(activeOrigin())
+  // Si el servidor en uso no responde, se pregunta al otro: así un cambio del
+  // root llega aunque el elegido esté caído.
+  const body = (await fetchHealth(activeOrigin())) ?? (await fetchHealth(activeOrigin() === PRIMARY_ORIGIN ? FALLBACK_ORIGIN : PRIMARY_ORIGIN))
   if (body !== null) applyRouting(body)
 }
 
@@ -253,13 +268,13 @@ if (typeof window !== 'undefined' && enabled()) {
  * petición va al otro servidor: nunca se manda al preferido sin saber si su
  * código es compatible.
  */
-async function awaitFirstCheck(): Promise<'preferred' | 'other'> {
+async function awaitFirstCheck(maxWaitMs = FIRST_CHECK_WAIT_MS): Promise<'preferred' | 'other'> {
   const pending = firstCheck
   if (!pending) return isPreferredDown() ? 'other' : 'preferred'
   let timedOut = false
   await Promise.race([
     pending,
-    new Promise<void>((r) => setTimeout(() => { timedOut = true; r() }, FIRST_CHECK_WAIT_MS)),
+    new Promise<void>((r) => setTimeout(() => { timedOut = true; r() }, maxWaitMs)),
   ])
   if (timedOut && firstCheck) return 'other'
   return isPreferredDown() ? 'other' : 'preferred'
@@ -314,6 +329,15 @@ export function backendPath(url: string): string | null {
 export async function failoverFetch(url: string, init: RequestInit = {}, opts: FailoverOptions = {}): Promise<Response> {
   const path = enabled() ? backendPath(url) : null
   if (path === null) return fetch(url, init)
+
+  // Entorno de las compañías: siempre el servidor elegido por el root, sin
+  // pasar al otro. Se espera la primera comprobación para conocer la elección.
+  if (!failoverAllowed()) {
+    // Espera más (las dos sondas tardan como máximo 16 s): mandar la petición
+    // antes de saber la elección podría usar el servidor equivocado.
+    await awaitFirstCheck(2 * PROBE_TIMEOUT_MS + 1_000)
+    return fetch(preferredOrigin() + path, init)
+  }
 
   if ((await awaitFirstCheck()) === 'other') {
     scheduleProbe()
