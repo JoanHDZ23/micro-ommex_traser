@@ -10,7 +10,7 @@
  *
  * La preferencia llega en `GET /health` → `routing.preferred` ('primary' |
  * 'fallback'), guardada en la base que comparten los dos servidores. Se lee al
- * cargar la app, en cada sonda y cada 2 minutos.
+ * cargar la app, en cada sonda y cada 15 s (Klock además en cada sondeo de sesión, ≈10 s).
  *
  * El estado se guarda en localStorage para que todas las pestañas lo compartan.
  *
@@ -48,7 +48,7 @@ const PREF_KEY = 'ommex_backend_preferred'
 /** Cuánto se considera caído el preferido sin confirmación (la sonda lo renueva o lo limpia). */
 const DOWN_MS = 5 * 60_000
 const PROBE_EVERY_MS = 60_000
-const ROUTING_EVERY_MS = 2 * 60_000
+const ROUTING_EVERY_MS = 15_000
 const PROBE_TIMEOUT_MS = 8_000
 /**
  * Nivel mínimo de API (campo `apiLevel` de /health) que necesita este frontend.
