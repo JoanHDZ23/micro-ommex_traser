@@ -17,7 +17,7 @@
  * Código al día: un servidor solo se usa si su /health trae `apiLevel` >=
  * MIN_API_LEVEL; uno con código viejo cuenta como caído.
  *
- * Solo el panel root (/root-panel) cambia solo al otro servidor si el elegido
+ * Solo el panel root (/root-panel o /panel-root) cambia solo al otro servidor si el elegido
  * no responde. El entorno de las compañías (Klock, Tracer, Horarios) trabaja
  * ÚNICAMENTE con el servidor elegido en el panel root (sin reserva automática).
  *
@@ -119,7 +119,7 @@ export const isPrimaryDown = isPreferredDown
  * entorno de las compañías se usa siempre el elegido por el root.
  */
 export function failoverAllowed(pathname: string | undefined = typeof location !== 'undefined' ? location.pathname : undefined): boolean {
-  return !!pathname && /^\/root-panel(\/|$)/.test(pathname)
+  return !!pathname && /^\/(root-panel|panel-root)(\/|$)/.test(pathname)
 }
 
 /** Origen que se usa ahora mismo (para mostrarlo o para URLs absolutas). */

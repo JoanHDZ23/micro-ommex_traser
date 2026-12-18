@@ -45,6 +45,7 @@ describe('backend-failover', () => {
     assert.equal(failoverAllowed('/root-panel'), true)
     assert.equal(failoverAllowed('/root-panel/empresas'), true)
     assert.equal(failoverAllowed('/dashboard'), false)
+    assert.equal(failoverAllowed('/panel-root'), true, 'la otra dirección del panel')
     assert.equal(failoverAllowed('/root-panelx'), false)
     assert.equal(failoverAllowed('/'), false)
     assert.equal(failoverAllowed(undefined), false)
