@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   FALLBACK_ORIGIN, PRIMARY_ORIGIN, activeOrigin, activeServer, backendPath, isPlatformFailure,
-  preferredServer, routingFromHealth, setPreferredServer,
+  failoverAllowed, preferredServer, routingFromHealth, setPreferredServer,
 } from './backend-failover.ts'
 
 const res = (status: number, type?: string) => ({ status, headers: new Headers(type ? { 'content-type': type } : {}) })
@@ -40,5 +40,13 @@ describe('backend-failover', () => {
     assert.equal(activeServer(), 'fallback')
     setPreferredServer('primary')
     assert.equal(activeOrigin(), PRIMARY_ORIGIN)
+  })
+  it('solo el panel root cambia solo de servidor; las compañías usan el elegido', () => {
+    assert.equal(failoverAllowed('/root-panel'), true)
+    assert.equal(failoverAllowed('/root-panel/empresas'), true)
+    assert.equal(failoverAllowed('/dashboard'), false)
+    assert.equal(failoverAllowed('/root-panelx'), false)
+    assert.equal(failoverAllowed('/'), false)
+    assert.equal(failoverAllowed(undefined), false)
   })
 })
