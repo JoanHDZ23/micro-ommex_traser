@@ -4,7 +4,7 @@ import {
   X, Upload, FileSpreadsheet, Loader2, ExternalLink, Trash2, Download,
   CheckCircle2, AlertCircle, Table2, FileText, Eye, ArrowLeft,
   Pencil, Save, Plus, Database, RefreshCw, FilePlus, PackagePlus, Filter,
-  Star, LayoutGrid, List, Package, SlidersHorizontal, ScanLine, Lock, Camera, Search, MoreVertical, MessageCircle,
+  Star, LayoutGrid, List, Package, SlidersHorizontal, ScanLine, Lock, Camera, Search, MoreVertical, MessageCircle, Mail,
 } from 'lucide-react'
 import { effectiveQtyMode, getPrimarySheetId, getSheetColumns, hasSheetColumns, hydrateDbSettings, parseExpectedQty, rowStatus, setPrimarySheet, setSheetColumns, type CountStatus, type QtyMode } from '../lib/db-settings'
 import { apiRequest, fileToBase64, syncSheetToGoogle, warmSheetCache, type CompanySheet, type Operation, type ParsedTable, type SheetData } from '../lib/api'
@@ -31,7 +31,9 @@ import { MarksReviewPanel } from './MarksReviewPanel'
 import { OfflineDataStatus } from './OfflineDataStatus'
 import { buildStyledXlsx, downloadBlob } from '../lib/xlsx-styled'
 import { useWhatsAppFileSupport } from '../lib/whatsapp-file'
-import type { ExportPrep } from '../lib/whatsapp-excel'
+import { blobToBase64, type ExportPrep } from '../lib/whatsapp-excel'
+import { EmailRecipientsModal } from './EmailRecipientsModal'
+import { runSendInBackground } from '../lib/background-send'
 import { SendExcelWhatsAppModal } from './SendExcelWhatsAppModal'
 import {
   parseFileLocally, parsePdfLocally, isPdf, saveLocalTable, listLocalTables,
@@ -102,6 +104,10 @@ interface DataTableProps {
   qtyMode?: QtyMode
   /** Recibe las filas que quedan tras los filtros (para descargar "lo filtrado"). */
   filteredRowsRef?: MutableRefObject<string[][] | null>
+  /** Recibe la descripción de los filtros aplicados ("Bodega: norte"), para el correo. */
+  filterSummaryRef?: MutableRefObject<string[]>
+  /** Acciones sobre lo filtrado: aparecen en una barra cuando hay un filtro aplicado. */
+  filterActions?: { onDownload?: () => void; onWhatsApp?: () => void; onEmail?: () => void; busy?: boolean }
   /** Si se definen, habilita las acciones por fila / selección múltiple (modo registros). */
   actions?: {
     /** Columna usada como código/nombre del producto. */
@@ -179,7 +185,7 @@ function PiecesBadge({ pieces }: { pieces: number }) {
 
 type StatusFilter = 'all' | 'pending' | 'partial' | 'over' | 'complete' | 'mine'
 
-function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, sheetId, codeColumn, expectedColumn, qtyMode, filteredRowsRef }: DataTableProps) {
+function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, sheetId, codeColumn, expectedColumn, qtyMode, filteredRowsRef, filterSummaryRef, filterActions }: DataTableProps) {
   const { scannerEnabled } = useTracerFeatures()
   const [filterCol, setFilterCol] = useState<number>(-1) // -1 = todas (filtro global)
   const [filterText, setFilterText] = useState(initialFilter ?? '')
@@ -445,10 +451,26 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, filterText, filterCol, activeColumnFilters, showStatus, statusFilter, statusCounts])
 
+  // Descripción legible de los filtros aplicados (para la barra y el correo).
+  const filterSummary = useMemo(() => {
+    const colName = (c: number) => headers[c] || `Columna ${c + 1}`
+    const out: string[] = []
+    const q = filterText.trim()
+    if (q) out.push(filterCol >= 0 ? `${colName(filterCol)}: ${q}` : `Búsqueda: ${q}`)
+    for (const [col, text] of Object.entries(columnFilters)) {
+      if (text.trim()) out.push(`${colName(Number(col))}: ${text.trim()}`)
+    }
+    const STATUS_NAME: Record<string, string> = { pending: 'Pendientes', partial: 'Incompletos', over: 'Sobrantes', complete: pieces ? 'Recibidos' : 'Completos' }
+    if (statusFilter === 'mine') out.push('Marcados por mí')
+    else if (showStatus && statusFilter !== 'all' && STATUS_NAME[statusFilter]) out.push(`Estado: ${STATUS_NAME[statusFilter]}`)
+    return out
+  }, [headers, filterText, filterCol, columnFilters, statusFilter, showStatus, pieces])
+
   // Lo filtrado en pantalla queda disponible para "Descargar → lo filtrado".
   useEffect(() => {
     if (filteredRowsRef) filteredRowsRef.current = filtered
-  }, [filtered, filteredRowsRef])
+    if (filterSummaryRef) filterSummaryRef.current = filterSummary
+  }, [filtered, filteredRowsRef, filterSummary, filterSummaryRef])
 
   const setColumnFilter = (col: number, text: string) => {
     setColumnFilters((prev) => {
@@ -738,6 +760,39 @@ function DataTable({ headers, rows, actions, markKey, initialFilter, companyId, 
               </button>
             </span>
           ))}
+        </div>
+      )}
+
+      {/* ── Filtro aplicado: descargar o enviar SOLO estas filas ── */}
+      {filterActions && filterSummary.length > 0 && (filterActions.onDownload || filterActions.onWhatsApp || filterActions.onEmail) && (
+        <div className="rounded-[var(--radius)] border border-[var(--color-primary)]/30 bg-[var(--color-primary)]/5 p-2.5 space-y-2" role="region" aria-label="Acciones sobre lo filtrado">
+          <p className="text-xs text-[var(--color-text-2)] flex items-start gap-1.5">
+            <Filter className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-[var(--color-primary)]" aria-hidden="true" />
+            <span className="min-w-0">
+              <b className="text-[var(--color-text)]">Filtro aplicado · {filtered.length.toLocaleString('es-CO')} fila(s)</b>
+              <span className="block truncate" title={filterSummary.join(' · ')}>{filterSummary.join(' · ')}</span>
+            </span>
+          </p>
+          <div className="flex gap-2">
+            {filterActions.onDownload && (
+              <button type="button" onClick={filterActions.onDownload} disabled={filterActions.busy}
+                className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-[var(--radius)] bg-[var(--color-primary)] text-white text-xs font-semibold disabled:opacity-50 active:scale-[0.99]">
+                <Download className="w-4 h-4" aria-hidden="true" /> Descargar
+              </button>
+            )}
+            {filterActions.onWhatsApp && (
+              <button type="button" onClick={filterActions.onWhatsApp} disabled={filterActions.busy}
+                className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface)] text-xs font-semibold text-[var(--color-text)] disabled:opacity-50 active:scale-[0.99]">
+                <MessageCircle className="w-4 h-4 text-[var(--color-wa)]" aria-hidden="true" /> WhatsApp
+              </button>
+            )}
+            {filterActions.onEmail && (
+              <button type="button" onClick={filterActions.onEmail} disabled={filterActions.busy}
+                className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface)] text-xs font-semibold text-[var(--color-text)] disabled:opacity-50 active:scale-[0.99]">
+                <Mail className="w-4 h-4 text-sky-600" aria-hidden="true" /> Correo
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -1118,7 +1173,9 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
   // usamos 'demo' para que las tablas locales tengan dónde agruparse.
   const companyId = getCompanyId() || 'demo'
   // Permisos de la base de datos (DATA): subir documentos y descargar/enviar son cosas distintas.
-  const { dataImport, dataExport, dataWhatsapp } = useTracerFeatures()
+  const { dataImport, dataExport, dataWhatsapp, emailAllowed } = useTracerFeatures()
+  // "Enviar por correo": permiso de descargar documentos + envío por correo del cargo.
+  const canSendEmail = dataExport && emailAllowed
   // "Enviar por WhatsApp" necesita ambos permisos y que el servidor tenga la ruta nueva.
   const waFileSupport = useWhatsAppFileSupport(dataExport && dataWhatsapp)
   const canSendWa = dataExport && dataWhatsapp && waFileSupport !== false
@@ -1927,8 +1984,46 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
     }
   }
 
-  const handleDownload = async (sheet: CompanySheet, mode: DownloadMode = 'all', via: 'download' | 'whatsapp' = 'download') => {
-    if (!companyId || (via === 'download' ? !dataExport : !canSendWa)) return
+  const allowedVia = (via: 'download' | 'whatsapp' | 'email') => via === 'download' ? dataExport : via === 'email' ? canSendEmail : canSendWa
+  /**
+   * Arma el mismo Excel que se descarga y lo envía por correo en segundo plano
+   * (aviso al terminar). `filters`: descripción de los filtros aplicados.
+   */
+  const sendEmailExport = async (
+    meta: { id: string; sheetName: string },
+    headers: string[],
+    rows: string[][],
+    mode: DownloadMode,
+    emails: string[],
+    fullRowsForKeys?: string[][],
+    filters: string[] = [],
+  ) => {
+    const prep = await buildExport(meta, headers, rows, mode, fullRowsForKeys)
+    const blob = buildStyledXlsx({
+      headers: prep.headers, rows: prep.rows, markedRows: prep.markedRows, boldMarkedColumn: prep.boldMarkedColumn,
+      numbers: true, textColumns: prep.textColumns,
+    })
+    const base64 = await blobToBase64(blob)
+    const fileName = `${prep.baseName}.xlsx`
+    runSendInBackground({
+      channel: 'email',
+      label: `Tabla ${meta.sheetName}${mode === 'all' ? '' : ` (${DOWNLOAD_MODE_LABEL[mode].toLowerCase()})`}`,
+      key: `mail:sheet:${meta.id}:${mode}:${prep.rows.length}:${emails.join(',')}`,
+      run: async () => {
+        const r = await apiRequest<{ to?: string; message?: string }>('/sheets/send-email', {
+          method: 'POST',
+          body: {
+            base64, fileName, mimetype: blob.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            to: emails, sheetName: meta.sheetName, modeLabel: DOWNLOAD_MODE_LABEL[mode], rowCount: prep.rows.length, filters,
+          },
+        })
+        return { status: 'success', message: r?.to ? `a ${r.to}` : (r?.message ?? 'Correo enviado') }
+      },
+    })
+  }
+
+  const handleDownload = async (sheet: CompanySheet, mode: DownloadMode = 'all', via: 'download' | 'whatsapp' | 'email' = 'download', emails: string[] = []) => {
+    if (!companyId || !allowedVia(via)) return
     setDownloadingId(sheet.id); setError(null)
     try {
       let headers: string[] = []
@@ -1962,6 +2057,7 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
         }
       }
       if (via === 'whatsapp') { await prepareWhatsApp(sheet, headers, rows, mode); return }
+      if (via === 'email') { await sendEmailExport(sheet, headers, rows, mode, emails); return }
       const n = await exportTableXlsx(sheet, headers, rows, mode)
       if (n === 0) setSuccess(`No hay filas ${DOWNLOAD_MODE_LABEL[mode].toLowerCase()}: se descargó el archivo solo con el encabezado.`)
       if (truncated) {
@@ -1977,12 +2073,19 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
   // Descarga desde el visor: lo que se ve en pantalla (ya guardado), todo o
   // con filtro (marcados / pendientes / lo filtrado en pantalla).
   const viewFilteredRef = useRef<string[][] | null>(null)
-  const downloadViewing = async (mode: DownloadMode = 'all', via: 'download' | 'whatsapp' = 'download') => {
-    if (!viewing || !companyId || (via === 'download' ? !dataExport : !canSendWa)) return
+  const viewFilterSummaryRef = useRef<string[]>([])
+  // Ventana "Enviar por correo": qué tabla y qué filas (todo, marcados, pendientes o lo filtrado).
+  const [emailAsk, setEmailAsk] = useState<{ mode: DownloadMode; sheet?: CompanySheet } | null>(null)
+  const downloadViewing = async (mode: DownloadMode = 'all', via: 'download' | 'whatsapp' | 'email' = 'download', emails: string[] = []) => {
+    if (!viewing || !companyId || !allowedVia(via)) return
     setDownloadingId(viewing.id); setError(null); setSuccess(null)
     try {
       const source = mode === 'filtered' ? (viewFilteredRef.current ?? viewing.rows ?? []) : (viewing.rows ?? [])
       if (via === 'whatsapp') { await prepareWhatsApp(viewing, viewing.headers ?? [], source, mode, viewing.rows ?? []); return }
+      if (via === 'email') {
+        await sendEmailExport(viewing, viewing.headers ?? [], source, mode, emails, viewing.rows ?? [], mode === 'filtered' ? viewFilterSummaryRef.current : [])
+        return
+      }
       const n = await exportTableXlsx(viewing, viewing.headers ?? [], source, mode, viewing.rows ?? [])
       if (n === 0) setSuccess(`No hay filas ${DOWNLOAD_MODE_LABEL[mode].toLowerCase()}: se descargó el archivo solo con el encabezado.`)
       if (viewing.rowsTruncated) {
@@ -2267,6 +2370,12 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                         { key: 'wa-pending', label: 'Enviar pendientes por WhatsApp', icon: <MessageCircle className="w-4 h-4 text-[var(--color-wa)]" />, onSelect: () => void downloadViewing('pending', 'whatsapp') },
                         { key: 'wa-filtered', label: 'Enviar lo filtrado por WhatsApp', icon: <MessageCircle className="w-4 h-4 text-[var(--color-wa)]" />, onSelect: () => void downloadViewing('filtered', 'whatsapp') },
                       ] : []),
+                      ...(canSendEmail ? [
+                        { key: 'mail-all', label: 'Enviar toda la tabla por correo', icon: <Mail className="w-4 h-4 text-sky-600" />, onSelect: () => setEmailAsk({ mode: 'all' }), separatorBefore: true },
+                        { key: 'mail-marked', label: 'Enviar marcados por correo', icon: <Mail className="w-4 h-4 text-sky-600" />, onSelect: () => setEmailAsk({ mode: 'marked' }) },
+                        { key: 'mail-pending', label: 'Enviar pendientes por correo', icon: <Mail className="w-4 h-4 text-sky-600" />, onSelect: () => setEmailAsk({ mode: 'pending' }) },
+                        { key: 'mail-filtered', label: 'Enviar lo filtrado por correo', icon: <Mail className="w-4 h-4 text-sky-600" />, onSelect: () => setEmailAsk({ mode: 'filtered' }) },
+                      ] : []),
                     ]}
                   />
                   )}
@@ -2307,6 +2416,13 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                   expectedColumn={getSheetColumns(companyId, viewing.id).expectedColumn}
                   qtyMode={getSheetColumns(companyId, viewing.id).qtyMode}
                   filteredRowsRef={viewFilteredRef}
+                  filterSummaryRef={viewFilterSummaryRef}
+                  filterActions={dataExport ? {
+                    busy: downloadingId === viewing.id,
+                    onDownload: () => void downloadViewing('filtered'),
+                    ...(canSendWa ? { onWhatsApp: () => void downloadViewing('filtered', 'whatsapp') } : {}),
+                    ...(canSendEmail ? { onEmail: () => setEmailAsk({ mode: 'filtered' }) } : {}),
+                  } : undefined}
                   initialFilter={viewFilter ?? initialFilter}
                   actions={{
                     codeCol, descCol, extraCols,
@@ -2774,6 +2890,11 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
                       { key: 'wa-marked', label: 'Enviar marcados por WhatsApp', icon: <MessageCircle className="w-4 h-4 text-[var(--color-wa)]" />, onSelect: () => void handleDownload(s, 'marked', 'whatsapp'), disabled: downloadingId === s.id },
                       { key: 'wa-pending', label: 'Enviar pendientes por WhatsApp', icon: <MessageCircle className="w-4 h-4 text-[var(--color-wa)]" />, onSelect: () => void handleDownload(s, 'pending', 'whatsapp'), disabled: downloadingId === s.id },
                     ] : []),
+                    ...(canSendEmail ? [
+                      { key: 'mail-all', label: 'Enviar por correo', icon: <Mail className="w-4 h-4 text-sky-600" />, onSelect: () => setEmailAsk({ mode: 'all', sheet: s }), disabled: downloadingId === s.id },
+                      { key: 'mail-marked', label: 'Enviar marcados por correo', icon: <Mail className="w-4 h-4 text-sky-600" />, onSelect: () => setEmailAsk({ mode: 'marked', sheet: s }), disabled: downloadingId === s.id },
+                      { key: 'mail-pending', label: 'Enviar pendientes por correo', icon: <Mail className="w-4 h-4 text-sky-600" />, onSelect: () => setEmailAsk({ mode: 'pending', sheet: s }), disabled: downloadingId === s.id },
+                    ] : []),
                     ] : []),
                     ...(s.syncPending && s.sheetUrl
                       ? [{
@@ -3110,6 +3231,19 @@ export function SheetsModal({ open, onClose, targetTrackingCode, onBrought, init
       {/* Enviar el Excel por WhatsApp (solo con descarga y envío de documentos por WhatsApp permitidos) */}
       {waExport && canSendWa && (
         <SendExcelWhatsAppModal prep={waExport.prep} sheetName={waExport.sheetName} modeLabel={waExport.modeLabel} onClose={() => setWaExport(null)} />
+      )}
+      {/* Enviar la tabla por correo: se escriben uno o varios correos */}
+      {canSendEmail && (
+        <EmailRecipientsModal open={emailAsk !== null} companyId={companyId ?? ''}
+          title={emailAsk ? `Enviar ${emailAsk.mode === 'all' ? 'la tabla' : DOWNLOAD_MODE_LABEL[emailAsk.mode].toLowerCase()} por correo` : 'Enviar por correo'}
+          onClose={() => setEmailAsk(null)}
+          onSend={(emails) => {
+            const ask = emailAsk
+            setEmailAsk(null)
+            if (!ask) return
+            if (ask.sheet) void handleDownload(ask.sheet, ask.mode, 'email', emails)
+            else void downloadViewing(ask.mode, 'email', emails)
+          }} />
       )}
     </>
   )
