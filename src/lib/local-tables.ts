@@ -427,3 +427,19 @@ export function deleteLocalTable(companyId: string, id: string): boolean {
   writeAll(next)
   return true
 }
+
+/** Todas las tablas consultables sin conexión de la empresa (del dispositivo y copias guardadas). */
+export function listOfflineTables(companyId: string): Array<SheetData & { deviceOnly: boolean }> {
+  const out: Array<SheetData & { deviceOnly: boolean }> = []
+  const seen = new Set<string>()
+  for (const t of listLocalTables(companyId)) {
+    const d = getLocalTable(companyId, t.id)
+    if (d) { out.push({ ...d, deviceOnly: true }); seen.add(d.id) }
+  }
+  for (const c of readSnapshots()) {
+    if (c.companyId !== companyId || seen.has(c.id)) continue
+    const d = getOfflineSheetData(companyId, c.id)
+    if (d) out.push({ ...d, deviceOnly: false })
+  }
+  return out
+}

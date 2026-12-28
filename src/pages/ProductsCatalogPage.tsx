@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertCircle, ArrowRight, CalendarDays, Camera, Check, Loader2, MapPin, Package, Pencil, Plus, QrCode, Search, Trash2, Truck, X } from 'lucide-react'
-import { apiRequest, getProductMovements, type LocationRef, type Operation, type ProductMovement } from '../lib/api'
+import { apiRequest, getProductJourney, type JourneyStep, type LocationRef, type Operation } from '../lib/api'
+import { operationTypeLabel } from '../lib/constants'
 import { getCompanyId } from '../lib/context'
 import { useTracerFeatures } from '../lib/tracer-features'
 import { BarcodeScanner } from '../components/BarcodeScanner'
@@ -483,12 +484,17 @@ function ProductDetailModal({ product, companyId, locationsEnabled, onClose, onC
   onOpenRegister: (trackingCode: string) => void
 }) {
   const [editing, setEditing] = useState(false)
-  // Recorrido (historial de movimientos) del producto.
-  const [movements, setMovements] = useState<ProductMovement[] | null>(null)
-  useEffect(() => {
-    if (!locationsEnabled || !companyId) return
-    void getProductMovements(companyId, product.productCode).then(setMovements).catch(() => setMovements([]))
-  }, [locationsEnabled, companyId, product.productCode])
+  // Recorrido: cada registro existente por el que pasó el producto.
+  const [journey, setJourney] = useState<JourneyStep[] | null>(null)
+  const [journeyError, setJourneyError] = useState(false)
+  const loadJourney = useCallback(() => {
+    if (!companyId) return
+    setJourneyError(false)
+    void getProductJourney(companyId, product.productCode)
+      .then(setJourney)
+      .catch(() => { setJourney((j) => j ?? []); setJourneyError(true) })
+  }, [companyId, product.productCode])
+  useEffect(() => { loadJourney() }, [loadJourney])
   const [code, setCode] = useState(product.productCode)
   const [descripcion, setDescripcion] = useState(product.descripcion ?? '')
   const [saving, setSaving] = useState(false)
@@ -677,42 +683,63 @@ function ProductDetailModal({ product, companyId, locationsEnabled, onClose, onC
             )}
           </section>
 
-          {/* ── Recorrido (ubicación actual + historial de movimientos) ── */}
-          {locationsEnabled && (
-            <section className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-semibold text-gray-500 uppercase">Recorrido</h4>
-                <LocationChip loc={product.currentLocation} />
-              </div>
-              {movements === null ? (
-                <p className="text-[11px] text-gray-400">Cargando recorrido…</p>
-              ) : movements.length === 0 ? (
-                <p className="text-[11px] text-gray-400">Sin recorrido registrado. Este producto aún no tiene ubicación.</p>
-              ) : (
-                <ol className="space-y-1.5">
-                  {movements.map((m, i) => (
-                    <li key={i} className="flex items-start gap-2 text-xs">
-                      <div className="flex flex-col items-center pt-0.5">
-                        <span className="w-2 h-2 rounded-full bg-rose-500" />
-                        {i < movements.length - 1 && <span className="w-px flex-1 bg-gray-200 min-h-[18px]" />}
+          {/* ── Recorrido: registros por los que pasó (mientras existan) ── */}
+          <section className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-semibold text-gray-500 uppercase">Recorrido{journey && journey.length > 0 ? ` · ${journey.length}` : ''}</h4>
+              {locationsEnabled && <LocationChip loc={product.currentLocation} />}
+            </div>
+            {journey === null ? (
+              <p className="text-[11px] text-gray-400 flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> Cargando recorrido…</p>
+            ) : journey.length === 0 ? (
+              <p className="text-[11px] text-gray-400">
+                {journeyError
+                  ? <>No se pudo cargar el recorrido. <button type="button" className="text-[var(--color-primary)] font-medium" onClick={loadJourney}>Reintentar</button></>
+                  : 'Este producto aún no aparece en ningún registro.'}
+              </p>
+            ) : (
+              <ol className="relative">
+                {journey.map((st, i) => {
+                  const last = i === journey.length - 1
+                  const place = st.from && st.to ? `${st.from.name} → ${st.to.name}`
+                    : st.to ? `Ingresó a ${st.to.name}`
+                    : st.from ? `Salió de ${st.from.name}`
+                    : st.locationName ?? ''
+                  const outgoing = st.operationType === 'PRODUCTOS_SALIENTES'
+                  return (
+                    <li key={st.trackingCode} className="flex gap-2.5">
+                      <div className="flex flex-col items-center pt-1">
+                        <span className={`w-2.5 h-2.5 rounded-full ring-2 ring-white ${last ? 'bg-[var(--color-primary)]' : outgoing ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                        {!last && <span className="w-px flex-1 bg-gray-200 min-h-[28px]" />}
                       </div>
-                      <div className="flex-1 min-w-0 pb-1">
-                        <p className="text-gray-700">
-                          <span className="text-gray-400">{m.from ? m.from.name : 'Sin origen'}</span>
-                          {' → '}
-                          <span className="font-semibold text-gray-800">{m.to.name}</span>
-                          {m.inferred && <span className="ml-1 text-[9px] text-amber-600">(inferido)</span>}
+                      <button type="button" onClick={() => onOpenRegister(st.trackingCode)}
+                        className="flex-1 min-w-0 text-left mb-2 rounded-lg border border-gray-100 px-2.5 py-2 hover:border-[var(--color-primary)]/40 active:bg-gray-50 transition-colors">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-gray-800 truncate">{operationTypeLabel(st.operationType)}</span>
+                          <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-full ${st.productStatus === 'COMPLETADO' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                            {st.productStatus === 'COMPLETADO' ? 'Completado' : 'En proceso'}
+                          </span>
+                        </div>
+                        {place && (
+                          <p className="text-[11px] text-gray-600 flex items-center gap-1 mt-0.5">
+                            {st.to?.type === 'vehiculo' ? <Truck className="w-3 h-3 flex-shrink-0" /> : <MapPin className="w-3 h-3 flex-shrink-0" />}
+                            <span className="truncate">{place}</span>
+                            {st.inferred && <span className="text-[9px] text-amber-600">(inferido)</span>}
+                          </p>
+                        )}
+                        <p className="text-[10px] text-gray-400 mt-0.5">
+                          {new Date(st.at).toLocaleString('es-CO', { day: '2-digit', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                          {' · '}{st.operatorName}{st.vehiclePlate ? ` · ${st.vehiclePlate}` : ''}
+                          {st.photos ? ` · ${st.photos} foto(s)` : ''}
                         </p>
-                        <p className="text-[10px] text-gray-400">
-                          {m.trackingCode} · {new Date(m.at).toLocaleString('es-CO', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                        </p>
-                      </div>
+                        <p className="text-[10px] text-[var(--color-primary)] mt-0.5 flex items-center gap-0.5">{st.trackingCode} <ArrowRight className="w-3 h-3" /></p>
+                      </button>
                     </li>
-                  ))}
-                </ol>
-              )}
-            </section>
-          )}
+                  )
+                })}
+              </ol>
+            )}
+          </section>
 
           {/* ── Fotos: ver, agregar y quitar ── */}
           <section className="space-y-2">

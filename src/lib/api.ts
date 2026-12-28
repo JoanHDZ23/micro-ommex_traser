@@ -962,3 +962,65 @@ export async function getProductMovements(companyId: string, productCode: string
   )
   return r?.movements ?? []
 }
+
+
+// ── Recorrido de un producto ────────────────────────────────────────────
+export interface JourneyStep {
+  trackingCode: string
+  operationType: OperationType
+  operationStatus: OperationStatus
+  productStatus: 'EN_PROCESO' | 'COMPLETADO'
+  operatorName: string
+  vehiclePlate?: string
+  from: LocationRef | null
+  to: LocationRef | null
+  locationName?: string
+  isTransfer: boolean
+  inferred: boolean
+  photos: number
+  at: string
+  completedAt?: string
+}
+
+/** Registros (existentes) por los que pasó el producto, del más antiguo al más reciente. */
+export async function getProductJourney(companyId: string, productCode: string): Promise<JourneyStep[]> {
+  const r = await apiRequest<{ steps: JourneyStep[] }>(
+    `/operations/products/${encodeURIComponent(productCode)}/journey?companyId=${encodeURIComponent(companyId)}`,
+  )
+  return r?.steps ?? []
+}
+
+// ── Búsqueda en todas las tablas ────────────────────────────────────────
+export type SearchAllResult = ReturnType<typeof import('./sheet-search-all').searchAllSheets> & {
+  /** true si se buscó solo en las copias del dispositivo (sin conexión). */
+  offline: boolean
+  searchedSheets: number
+}
+
+/**
+ * Busca el dato en TODAS las tablas de la empresa y dice dónde está (tabla,
+ * fila y columna). Incluye las tablas guardadas solo en este dispositivo; sin
+ * conexión busca en las copias guardadas.
+ */
+export async function searchAllTables(companyId: string, q: string, primaryId?: string): Promise<SearchAllResult> {
+  const { searchAllSheets } = await import('./sheet-search-all')
+  const { listOfflineTables } = await import('./local-tables')
+  const local = listOfflineTables(companyId)
+  const toSearch = (list: typeof local) => list.map((t) => ({ id: t.id, sheetName: t.sheetName, columns: t.headers, rows: t.rows, primary: t.id === primaryId }))
+  try {
+    const qs = new URLSearchParams({ companyId, q })
+    if (primaryId) qs.set('primaryId', primaryId)
+    const server = await apiRequest<Omit<SearchAllResult, 'offline'>>(`/sheets/search-all?${qs.toString()}`)
+    const deviceOnly = local.filter((t) => t.deviceOnly)
+    if (!deviceOnly.length) return { ...server, offline: false }
+    const extra = searchAllSheets(toSearch(deviceOnly), q)
+    const merged = searchAllSheets([], q) // estructura vacía
+    merged.results = [...server.results, ...extra.results].sort((a, b) => a.score - b.score)
+    merged.sheets = [...server.sheets, ...extra.sheets]
+    merged.total = server.total + extra.total
+    return { ...merged, offline: false, searchedSheets: server.searchedSheets + deviceOnly.length }
+  } catch (err) {
+    if (!(err instanceof NetworkError)) throw err
+    return { ...searchAllSheets(toSearch(local), q), offline: true, searchedSheets: local.length }
+  }
+}
