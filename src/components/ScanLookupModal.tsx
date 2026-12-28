@@ -45,6 +45,7 @@ import {
 } from '../lib/scan-sink'
 import { ScanDiagnostics } from './ScanDiagnostics'
 import { BarcodeScanner } from './BarcodeScanner'
+import { AllTablesSearch } from './AllTablesSearch'
 import {
   OPERATION_UPDATED_EVENT, SCAN_LOOKUP_EVENT, composeDbDescription, getLastScanOperation, setLastScanOperation,
 } from '../lib/scan-lookup'
@@ -95,6 +96,8 @@ export function ScanLookupModal() {
   // Filas que coinciden en toda la tabla (el servidor devuelve hasta 100).
   const [total, setTotal] = useState(0)
   const [headers, setHeaders] = useState<string[]>([])
+  // Tabla donde se buscó (DATA principal ⭐): para decir dónde está el dato.
+  const [sheetName, setSheetName] = useState('')
   const [selected, setSelected] = useState<SheetSearchItem | null>(null)
   const [qty, setQty] = useState(1)
   const [saving, setSaving] = useState(false)
@@ -450,6 +453,7 @@ export function ScanLookupModal() {
       setResults(r.results)
       setTotal(typeof r.total === 'number' ? r.total : r.results.length)
       setHeaders(r.headers ?? [])
+      setSheetName(r.sheetName ?? getOfflineSheetData(companyId, cfg.primarySheetId)?.sheetName ?? '')
       setStatus('done')
       // No está en la DATA → se registra en "Códigos no encontrados" (una vez por sesión).
       if (r.results.length === 0) {
@@ -1017,6 +1021,10 @@ export function ScanLookupModal() {
             </button>
           </div>
         )}
+        {/* Sin DATA principal igual se puede encontrar el dato en las tablas registradas. */}
+        {status === 'no-data' && code.trim() && (
+          <AllTablesSearch companyId={companyId} query={code} autoRun title="En tus tablas registradas" />
+        )}
 
         {status === 'loading' && (
           <div className="flex items-center gap-2 text-xs text-gray-500 py-4 justify-center">
@@ -1042,9 +1050,13 @@ export function ScanLookupModal() {
                 ? 'Ninguna fila de la tabla cumple los filtros por columna.'
                 : searchCol >= 0
                 ? `No se encontró “${code}” en la columna ${searchColLabel ?? searchCol + 1}.`
-                : `No se encontró “${code}”. Quedó registrado como código no encontrado.`}
+                : `No se encontró “${code}” en la DATA principal ⭐. Quedó registrado como código no encontrado.`}
             </span>
           </div>
+        )}
+        {/* No está en la DATA principal: se busca solo en todas las demás tablas. */}
+        {status === 'done' && results.length === 0 && !tableMode && searchCol < 0 && (
+          <AllTablesSearch companyId={companyId} query={code} primaryId={getDbSettings(companyId).primarySheetId} autoRun title="Buscando en todas las tablas" />
         )}
 
         {/* Varias coincidencias sin código exacto: elegir la correcta */}
@@ -1234,6 +1246,17 @@ export function ScanLookupModal() {
                     })()}
                     Fila {selected.rowIndex + 1} · {fields.length} dato(s)
                   </p>
+                  {/* Dónde está el dato: tabla, fila y columna(s) que coinciden con lo buscado. */}
+                  {(() => {
+                    const needle = normCode(code)
+                    const cols = needle ? (selected.row ?? []).map((v, i) => ({ v: normCode(String(v ?? '')), i })).filter((x) => x.v && (x.v === needle || x.v.includes(needle))).map((x) => headers[x.i] || `Columna ${x.i + 1}`) : []
+                    return (
+                      <p className="text-[11px] text-emerald-900 mt-1 flex items-center gap-1 flex-wrap">
+                        <span aria-hidden="true">📍</span>
+                        <span>Está en <strong>⭐ {sheetName || 'DATA principal'}</strong>, fila {selected.rowIndex + 1}{cols.length ? <>, columna <strong>{cols.slice(0, 3).join(', ')}</strong></> : null}</span>
+                      </p>
+                    )
+                  })()}
                 </div>
               </div>
               <dl className="divide-y divide-gray-100 max-h-[40vh] overflow-y-auto">
@@ -1296,6 +1319,9 @@ export function ScanLookupModal() {
                 </ul>
               </details>
             )}
+
+            {/* ¿En qué otras tablas aparece este dato? */}
+            <AllTablesSearch companyId={companyId} query={code} primaryId={getDbSettings(companyId).primarySheetId} title="¿Dónde más aparece?" />
 
             {/* La cantidad se cambia con − / + junto al botón verde (abajo). */}
             {!selected.code && (

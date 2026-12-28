@@ -22,6 +22,7 @@ import { SCAN_PRIORITY, useHardwareScanner } from '../lib/hardware-scanner'
 import { searchResultMarkKeys } from '../lib/mark-keys'
 import { getOfflineSheetData } from '../lib/local-tables'
 import { useTracerFeatures } from '../lib/tracer-features'
+import { AllTablesSearch } from './AllTablesSearch'
 
 export interface DbProductSearchProps {
   /** Id de la tabla DATA fijada en el registro. */
@@ -61,6 +62,8 @@ export function DbProductSearch({
   const [headers, setHeaders] = useState<string[]>([])
   const [total, setTotal] = useState(0)
   const [searched, setSearched] = useState(false)
+  // Último dato buscado (para buscarlo también en todas las tablas si no está aquí).
+  const [lastQ, setLastQ] = useState('')
   // Distingue "no se encontró" de "no se pudo consultar" (red lenta/sin señal):
   // sin esto, un fallo de red se mostraba como si el producto no existiera.
   const [searchError, setSearchError] = useState<string | null>(null)
@@ -87,6 +90,7 @@ export function DbProductSearch({
       setHeaders(r.headers ?? [])
       setTotal(r.total)
       setSearched(true)
+      setLastQ(q)
       // Código ESCANEADO que no está en la DATA → lista de "no encontrados".
       if (r.total === 0 && lastScanned.current && lastScanned.current.toLowerCase() === q.toLowerCase()) {
         void reportNotFoundCode(companyId, q, { sheetId, scope: getActiveScope(companyId).id }).catch(() => {})
@@ -210,9 +214,13 @@ export function DbProductSearch({
           </p>
         ) : searched && total === 0 ? (
           /* Ninguno */
+          <div className="space-y-2">
           <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg bg-red-50 text-red-700 text-xs">
             <Package className="w-4 h-4 flex-shrink-0" />
             No se encontró “{value.trim()}” en {sheetName ?? 'la base de datos'}.
+          </div>
+          {/* Se busca solo en todas las tablas registradas y se dice dónde está. */}
+          {lastQ && <AllTablesSearch companyId={getCompanyId() ?? ''} query={lastQ} primaryId={sheetId} autoRun title="Buscando en todas las tablas" />}
           </div>
         ) : total === 1 ? (
           /* Único: se muestra; el usuario decide si lo usa o lo marca (nada automático) */
